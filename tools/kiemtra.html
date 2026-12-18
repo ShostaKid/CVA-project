@@ -58,8 +58,18 @@
   function nap(){
     return new Promise(function(res, rej){
       var xong = false;
-      fr.onload = function(){ xong = true; res(fr.contentWindow); };
-      setTimeout(function(){ if(!xong) rej(new Error('Quá 30 giây mà sa bàn chưa nạp xong.')); }, 30000);
+      /* onload mới là lúc trang chạy xong app.js; mô hình Blender (mohinh/*.glb)
+         còn nạp ngầm sau đó, phải chờ dangNap() về 0 thì cảnh mới đủ để đo */
+      fr.onload = function(){
+        var W = fr.contentWindow;
+        (function cho(){
+          if(xong) return;
+          var S = W.SABAN_DEBUG;
+          if(!S || !S.dangNap || S.dangNap() === 0){ xong = true; res(W); return; }
+          setTimeout(cho, 100);
+        })();
+      };
+      setTimeout(function(){ if(!xong){ xong = true; rej(new Error('Quá 60 giây mà sa bàn chưa nạp xong.')); } }, 60000);
       fr.src = '../index.html?debug&t=' + Date.now();     // t=… để khỏi dính cache
     });
   }

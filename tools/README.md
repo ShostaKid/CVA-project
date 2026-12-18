@@ -46,8 +46,11 @@ Bộ đo báo "khác" **không có nghĩa là hỏng**: sửa màu, thêm toà n
   "trông có đẹp không": một mái đổi màu vẫn báo lệch, nhưng màu ấy hợp mắt hay chưa thì phải xem.
 - **Không đo vị trí nhãn nổi và hành vi tương tác** (kéo camera, bấm toà nhà, chạy dòng thời gian).
   Những thứ đó vẫn phải thử tay.
-- Trang phải mở với `?debug` thì app mới lộ `window.SABAN_DEBUG` (chỉ thêm 4 dòng ở cuối `js/app.js`,
+- Trang phải mở với `?debug` thì app mới lộ `window.SABAN_DEBUG` (vài dòng ở cuối `js/app.js`,
   không ảnh hưởng gì khi mở bình thường).
+- Mô hình Blender nạp ngầm sau khi trang mở; bộ đo chờ `SABAN_DEBUG.dangNap()` về 0 rồi mới chụp.
+  Nếu `mohinh/*.glb` không tải được thì sa bàn quay về khối dựng bằng code, và bộ đo sẽ báo lệch
+  (ít mesh hơn, nhiều tam giác hơn): đó là dấu hiệu tệp mô hình bị thiếu.
 
 ## Các tệp
 
@@ -55,5 +58,5 @@ Bộ đo báo "khác" **không có nghĩa là hỏng**: sửa màu, thêm toà n
 |---|---|
 | `kiemtra.html` | trang chạy: nạp sa bàn vào iframe ngoài màn hình, đo, so, hiển thị |
 | `kiemtra.js` | hàm chụp vân tay (`layVanTay`) và so sánh (`soVoi`) |
-| `mau.json` | mẫu chuẩn (≈6 KB), chụp từ bản `index.html` **trước khi tách file** |
+| `mau.json` | mẫu chuẩn (≈6 KB), chụp lại sau khi ghép mô hình Blender (`mohinh/*.glb`) |
 | `serve.ps1` | máy chủ web cục bộ, không cần cài gì thêm |

@@ -43,7 +43,9 @@
     S.scene.traverse(function(o){
       if(!o.isMesh) return;
       nMesh++;
-      var g = o.geometry, p = g.attributes.position, a = p.array, s = 0, i;
+      var g = o.geometry, p = g.attributes.position, s = 0, i;
+      /* mô hình GLB có thể xếp đỉnh xen kẽ (InterleavedBufferAttribute) */
+      var a = p.isInterleavedBufferAttribute ? p.data.array : p.array;
       for(i = 0; i < a.length; i++) s += a[i] * ((i % 7) + 1);
       var im = 0;
       if(o.isInstancedMesh){

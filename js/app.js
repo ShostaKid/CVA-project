@@ -6,11 +6,27 @@
 "use strict";
 var D = DULIEU, cv = document.getElementById('scene');
 
-var renderer = new THREE.WebGLRenderer({canvas:cv, antialias:true,
-  logarithmicDepthBuffer:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+/* NHẸ CHO MÁY YẾU (đo trên Chromium chạy WebGL bằng CPU):
+   · bỏ logarithmicDepthBuffer: nó bắt mọi điểm ảnh tự ghi độ sâu, tắt luôn bước
+     loại sớm của card đồ hoạ. Thay bằng mặt cắt gần co giãn theo khoảng cách
+     camera (xem dat()), đủ chính xác cho các lớp đường cách nhau 12 cm;
+   · bóng đổ chỉ vẽ lại khi cảnh đổi: mặt trời đứng yên nên xoay camera không
+     làm bóng đổi, khỏi vẽ lại cả cảnh một lần nữa vào bản đồ bóng mỗi khung;
+   · chỉ vẽ khi có gì thay đổi (veLai), đứng yên thì không tốn gì;
+   · độ phân giải tự hạ khi máy không theo kịp (xem khung()). */
+/* màn hình mật độ cao (điện thoại, laptop retina) đã vẽ gấp đôi điểm ảnh, răng
+   cưa tự mịn; bật thêm khử răng cưa ở đó là trả giá gấp bốn mà mắt không thấy */
+var renderer = new THREE.WebGLRenderer({canvas:cv, antialias: devicePixelRatio < 1.5});
+var PR_MAX = Math.min(devicePixelRatio, 2);
+renderer.setPixelRatio(PR_MAX);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+var canVe = 3;                    /* số khung còn phải vẽ */
+function veLai(bong){ canVe = Math.max(canVe, 3); if(bong) renderer.shadowMap.needsUpdate = true; }
+/* ảnh nạp xong (ngói, tán cây...) thì vẽ lại cho hiện ra */
+THREE.DefaultLoadingManager.onProgress = function(){ veLai(true); };
 
 var scene = new THREE.Scene();
 scene.background = new THREE.Color(0xEDEFE6);
@@ -2335,45 +2351,179 @@ var THAP = { x:70.0, z:17.0, huong:-0.30, donCay:8.0 };
 var cayTrong = D.cay.filter(function(c){ return c.trong; });
 var cayNgoai = D.cay.filter(function(c){ return !c.trong; });
 
-if(CM && CM.vo && CM.la && cayTrong.length){
+/* Một mô hình nhân ra vài trăm bản dễ lộ ra là ĐỒ SAO CHÉP: cùng dáng,
+   cùng bề cao, cùng một sắc lá. Ba mẹo dưới đây phá cái đều ấy mà không
+   thêm lấy một tam giác nào:
+     · xoay quanh trục đứng, mỗi cây một góc;
+     · bóp nhẹ bề ngang so với bề cao, và nghiêng thân vài độ;
+     · đổi sắc tán từng cây bằng instanceColor, non tới già.
+   Sắc lá nhân THÊM vào ảnh tán vốn đã xanh, nên phải chỉnh quanh mức 1
+   thôi: lệch nhiều là cả rặng cây hoá xanh lét như nhựa.
+   Tham số lấy từ một bộ sinh số CỐ ĐỊNH theo thứ tự cây, nên vỏ và lá của
+   cùng một cây luôn nhận đúng cùng một dáng, và đổi mẫu cây không đổi dáng. */
+var dangCay = (function(){
+  var _t=20260825, ds=[];
+  function tr(){ _t=(_t*1664525+1013904223)%4294967296; return _t/4294967296; }
+  cayTrong.forEach(function(c){
+    ds.push({h:c.cao*(c.loai==='bui'?0.5:1), quay:tr()*Math.PI*2, ngh:(tr()-0.5)*0.10,
+             huong:tr()*Math.PI*2, beo:0.86+tr()*0.30,
+             mau:[0.84+tr()*0.30, 0.92+tr()*0.18, 0.76+tr()*0.30]});
+  });
+  return ds;
+})();
+/* rải một lớp (vỏ hoặc lá) của một mẫu cây cho các cây có chỉ số trong ds */
+function raiCay(geo, vl, chiSo, caoMau, laTan, rieng){
+  var im=new THREE.InstancedMesh(geo, vl, chiSo.length);
+  im.castShadow=true; im.receiveShadow=true;
+  /* r128 cắt khung theo khối bao của MỘT cây đặt ở gốc toạ độ, chẳng biết
+     các bản sao rải khắp sân: quay camera đi là cả rặng cây biến mất */
+  im.frustumCulled=false;
+  var Mx=new THREE.Matrix4(), Qy=new THREE.Quaternion(), Qn=new THREE.Quaternion(),
+      V=new THREE.Vector3(), S=new THREE.Vector3(), C=new THREE.Color(), Y=new THREE.Vector3(0,1,0);
+  chiSo.forEach(function(k, j){
+    var c=cayTrong[k], d=dangCay[k], h=d.h/caoMau;
+    Qy.setFromAxisAngle(Y, d.quay);
+    Qn.setFromAxisAngle(new THREE.Vector3(Math.cos(d.huong),0,Math.sin(d.huong)), d.ngh);
+    Qy.premultiply(Qn);
+    V.set(c.x, 0, c.z); S.set(h*d.beo, h, h*d.beo);
+    Mx.compose(V,Qy,S); if(rieng) Mx.multiply(rieng); im.setMatrixAt(j,Mx);
+    if(laTan && im.setColorAt){ C.setRGB(d.mau[0], d.mau[1], d.mau[2]); im.setColorAt(j, C); }
+  });
+  im.instanceMatrix.needsUpdate=true;
+  if(im.instanceColor) im.instanceColor.needsUpdate=true;
+  scene.add(im);
+}
+/* Cây CŨ: một mẫu 12.400 tam giác. 225 cây là 2,8 triệu tam giác, 90% cả cảnh,
+   lại đổ bóng nên mỗi khung phải vẽ hai lần: chính nó làm sa bàn giật. */
+function cayNang(){
+  if(!(CM && CM.vo && CM.la && cayTrong.length)) return;
   var vlVo=new THREE.MeshLambertMaterial({map:napTex(CM.tex.vo)});
   var vlLa=new THREE.MeshLambertMaterial({map:napTex(CM.tex.la),
     alphaTest:0.4, side:THREE.DoubleSide});
-
-  /* Một mô hình nhân ra vài trăm bản dễ lộ ra là ĐỒ SAO CHÉP: cùng dáng,
-     cùng bề cao, cùng một sắc lá. Ba mẹo dưới đây phá cái đều ấy mà không
-     thêm lấy một tam giác nào — vẫn đúng hai lệnh vẽ như cũ:
-       · xoay quanh trục đứng, mỗi cây một góc;
-       · bóp nhẹ bề ngang so với bề cao, và nghiêng thân vài độ;
-       · đổi sắc tán từng cây bằng instanceColor, non tới già.
-     Sắc lá nhân THÊM vào ảnh tán vốn đã xanh, nên phải chỉnh quanh mức 1
-     thôi: lệch nhiều là cả rặng cây hoá xanh lét như nhựa.
-     Tham số lấy từ một bộ sinh số CỐ ĐỊNH gieo theo chỉ số cây, nên hai
-     lớp vỏ và lá của cùng một cây luôn nhận đúng cùng một dáng. */
-  [[CM.vo, vlVo, false],[CM.la, vlLa, true]].forEach(function(x){
-    var im=new THREE.InstancedMesh(hinhCay(x[0]), x[1], cayTrong.length);
-    im.castShadow=true; im.receiveShadow=true;
-    var Mx=new THREE.Matrix4(), Qy=new THREE.Quaternion(), Qn=new THREE.Quaternion(),
-        V=new THREE.Vector3(), S=new THREE.Vector3(), C=new THREE.Color();
-    var _t=20260825;
-    function tr(){ _t=(_t*1664525+1013904223)%4294967296; return _t/4294967296; }
-    cayTrong.forEach(function(c,k){
-      var h=c.cao*(c.loai==='bui'?0.5:1);
-      var quay=tr()*Math.PI*2, ngh=(tr()-0.5)*0.10, huong=tr()*Math.PI*2;
-      var beo=0.86+tr()*0.30;
-      var sR=0.84+tr()*0.30, sG=0.92+tr()*0.18, sB=0.76+tr()*0.30;
-      Qy.setFromAxisAngle(new THREE.Vector3(0,1,0), quay);
-      Qn.setFromAxisAngle(new THREE.Vector3(Math.cos(huong),0,Math.sin(huong)), ngh);
-      Qy.premultiply(Qn);
-      V.set(c.x, 0, c.z); S.set(h*beo, h, h*beo);
-      Mx.compose(V,Qy,S); im.setMatrixAt(k,Mx);
-      if(x[2] && im.setColorAt){ C.setRGB(sR, sG, sB); im.setColorAt(k, C); }
+  var tatCa=cayTrong.map(function(c,k){ return k; });
+  raiCay(hinhCay(CM.vo), vlVo, tatCa, 1, false);
+  raiCay(hinhCay(CM.la), vlLa, tatCa, 1, true);
+}
+/* Cây NHẸ (tools/blender/dung_cay.py): thân ống thon + thẻ chùm lá thật, mỗi
+   cây ~400 tam giác. Ba mẫu cây lớn chia lần lượt, bụi dùng mẫu bụi. */
+function cayNhe(g){
+  var nhom={};
+  cayTrong.forEach(function(c,k){
+    var ten = c.loai==='bui' ? 'Bui1' : ['Cay1','Cay2','Cay3'][k%3];
+    (nhom[ten]=nhom[ten]||[]).push(k);
+  });
+  Object.keys(nhom).forEach(function(ten){
+    var goc=g.scene.getObjectByName(ten);
+    if(!goc) return;
+    goc.updateMatrixWorld(true);
+    var caoMau=new THREE.Box3().setFromObject(goc).max.y || 1;
+    goc.traverse(function(o){
+      if(!o.isMesh) return;
+      var la=/^La/.test(o.material.name), map=o.material.map;
+      if(map) map.encoding=THREE.LinearEncoding;      /* cùng lối màu với cả sa bàn */
+      var vl=new THREE.MeshLambertMaterial({map:map, alphaTest:la?0.45:0,
+        side:la?THREE.DoubleSide:THREE.FrontSide});
+      /* mỗi lưới con còn mang phép biến đổi giải nén toạ độ (gltfpack lượng
+         tử hoá đỉnh thành số nguyên rồi bù bằng scale/translation của nút),
+         nên ghép phép ấy vào ma trận từng cây chứ không bỏ đi */
+      var rieng=new THREE.Matrix4().copy(goc.matrixWorld).invert().multiply(o.matrixWorld);
+      raiCay(o.geometry, vl, nhom[ten], caoMau, la, rieng);
     });
-    im.instanceMatrix.needsUpdate=true;
-    if(im.instanceColor) im.instanceColor.needsUpdate=true;
-    scene.add(im);
   });
 }
+
+/* ══ MÔ HÌNH DỰNG SẴN TỪ BLENDER (mohinh/*.glb) ══════════════════════
+   Toà nào có trong DULIEU.moHinh3D.nha thì khối dựng bằng code bị THAY bởi
+   mô hình Blender: tường có vân, mái ngói, cửa chớp, vết ố mưa nước. Toà
+   khác vẫn dựng bằng code như cũ. Nạp hỏng (mở bằng file://, mất mạng) thì
+   giữ nguyên khối code, sa bàn vẫn chạy đủ.                              */
+var dangNap = 0;
+function napGLB(tep, xong, hong){
+  if(!THREE.GLTFLoader){ if(hong) hong(); return; }
+  dangNap++;
+  var nap = new THREE.GLTFLoader();
+  /* hình khối nén meshopt (gltfpack -cc): nhẹ hơn một phần ba khi tải */
+  if(window.MeshoptDecoder) nap.setMeshoptDecoder(window.MeshoptDecoder);
+  nap.load(tep, function(g){
+    dangNap--;
+    try{ xong(g); } catch(e){ console.warn('Lỗi dựng '+tep, e); if(hong) hong(); }
+    veLai(true);
+  }, undefined, function(e){
+    dangNap--; console.warn('Không nạp được '+tep, e);
+    if(hong) hong(); veLai(true);
+  });
+}
+if(D.cayNhe && cayTrong.length) napGLB(D.cayNhe, cayNhe, cayNang);
+else cayNang();
+
+/* Vết ố nằm sẵn trong kênh XANH LÁ của ảnh AO (kênh đỏ là AO): 1 là sạch,
+   0 là bẩn nhất. Chèn một dòng vào shader để nhuộm màu nền theo nó.
+   moHinh3D.doCu = 0 là mới tinh, 1 là như nướng trong Blender, 1.5 là cũ hẳn;
+   moHinh3D.doCuRieng chỉnh riêng từng toà. */
+var MH = D.moHinh3D || null;
+var DO_CU = (MH && MH.doCu != null) ? MH.doCu : 1;
+var dsVetO = [];
+function themVetO(m, doCu){
+  var u = {value: doCu};
+  dsVetO.push(u);
+  m.onBeforeCompile = function(sh){
+    sh.uniforms.mauBan = {value: new THREE.Color(0.47, 0.45, 0.40)};
+    sh.uniforms.cuongDoBan = u;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 mauBan;\nuniform float cuongDoBan;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n#ifdef USE_AOMAP\n' +
+        '  diffuseColor.rgb *= mix(vec3(1.0), mauBan, clamp((1.0 - texture2D(aoMap, vUv2).g) * cuongDoBan, 0.0, 1.0));\n#endif');
+  };
+  m.customProgramCacheKey = function(){ return 'vetO'; };
+}
+/* GLB tính màu theo không gian tuyến tính; sa bàn này dùng thẳng mã màu và
+   ảnh như nhau, không đổi gam. Đưa vật liệu GLB về cùng lối ấy, kẻo toà
+   Blender nhạt bệch hoặc tối sầm giữa các toà khác. */
+function chinhVatLieu(m, doCu){
+  if(m.map) m.map.encoding = THREE.LinearEncoding;
+  if(m.emissiveMap) m.emissiveMap.encoding = THREE.LinearEncoding;
+  if(m.color) m.color.convertLinearToSRGB();
+  if(m.emissive) m.emissive.convertLinearToSRGB();
+  if(m.metalness != null) m.metalness = Math.min(m.metalness, 0.2);  /* không có ảnh môi trường để phản chiếu */
+  if(m.transparent || m.alphaTest > 0){
+    /* hoa gió, lan can: cắt lỗ bằng alphaTest, không trộn trong suốt */
+    m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide;
+  }
+  if(m.aoMap && !/^(Kinh|KimLoai|TrongNha)/.test(m.name)) themVetO(m, doCu);
+  m.needsUpdate = true;
+}
+function lapMoHinh(g){
+  MH.nha = MH.nha || {};
+  var daChinh = [];
+  meshCVA.forEach(function(t){
+    var ten = MH.nha[t.d.ten];
+    var nut = ten && g.scene.getObjectByName(ten);
+    if(!nut) return;
+    /* bỏ khối dựng bằng code, giải phóng hình của nó */
+    t.G.children.slice().forEach(function(c){
+      t.G.remove(c);
+      c.traverse(function(o){ if(o.geometry) o.geometry.dispose(); });
+    });
+    var mats = [], tuong = null;
+    var doCu = (MH.doCuRieng && MH.doCuRieng[t.d.ten] != null) ? MH.doCuRieng[t.d.ten] : DO_CU;
+    nut.traverse(function(o){
+      if(!o.isMesh) return;
+      o.castShadow = o.receiveShadow = true;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+        if(daChinh.indexOf(m) < 0){ chinhVatLieu(m, doCu); daChinh.push(m); }
+        if(mats.indexOf(m) < 0) mats.push(m);
+        if(!tuong && /^(Tuong|TuongVang|BeTong)(\.|$)/.test(m.name)) tuong = m;
+      });
+    });
+    t.G.add(nut);   /* nút đã mang sẵn vị trí trên sa bàn */
+    t.mats = mats;
+    if(tuong){ tuong.emissive = t.tuong.emissive.clone(); t.tuong = tuong; }
+    /* đang giữa chừng mọc lên thì độ đục cũng phải theo */
+    var dangMoc = t.p < 0.999;
+    mats.forEach(function(m){ m.transparent = dangMoc; m.opacity = dangMoc ? 0.2 : 1; });
+  });
+}
+if(MH && MH.tep) napGLB(MH.tep, lapMoHinh);
 
 /* ══ CÂY NGOÀI PHỐ — DỰNG BẰNG HÌNH HỌC ════════════════════════════
    Bản trước là ba tấm phẳng cắt nhau dán ảnh tán. Rẻ thật, nhưng nhìn
@@ -2558,12 +2708,21 @@ cxT/=D.ranhTruong.length; czT/=D.ranhTruong.length;
 var tamGoc=new THREE.Vector3(cxT,0,czT);
 var tam=new THREE.Vector3(cxT,0,czT), ranhCh=0;
 
-function dat(){
-  cam.th+=(tgt.th-cam.th)*0.12; cam.ph+=(tgt.ph-cam.ph)*0.12; cam.r+=(tgt.r-cam.r)*0.12;
+/* Camera trượt dần về đích. Hệ số tính theo THỜI GIAN chứ không theo số
+   khung: máy yếu vẽ 4 khung/giây thì mỗi khung bước dài hơn, thả chuột ra
+   là dừng sau chừng nửa giây như máy khoẻ, không trôi lừ đừ chục giây. */
+function buoc(heSo, dt){ return 1 - Math.pow(1 - heSo, dt/16.7); }
+function dat(dt){
+  var k = buoc(0.12, dt || 16.7);
+  cam.th+=(tgt.th-cam.th)*k; cam.ph+=(tgt.ph-cam.ph)*k; cam.r+=(tgt.r-cam.r)*k;
   camera.position.set(tam.x+cam.r*Math.sin(cam.ph)*Math.sin(cam.th),
                       tam.y+cam.r*Math.cos(cam.ph),
                       tam.z+cam.r*Math.sin(cam.ph)*Math.cos(cam.th));
   camera.lookAt(tam);
+  /* mặt cắt gần theo khoảng cách: xa thì đẩy ra (đỡ nhấp nháy giữa các lớp
+     sát nhau), gần thì kéo vào (khỏi cắt cụt toà nhà trước mặt) */
+  var gan = Math.max(0.5, Math.min(10, cam.r*0.02));
+  if(Math.abs(gan - camera.near) > camera.near*0.05){ camera.near = gan; camera.updateProjectionMatrix(); }
 }
 function cham(){ ranhCh=Date.now(); }
 function ghim(){   /* giữ tâm ngắm trong phạm vi bản đồ */
@@ -2833,10 +2992,12 @@ function moPanel(b, laCong){
   tab(0); panel.classList.add('show'); panel.scrollTop=0;
   meshCVA.forEach(function(x){
     x.tuong.emissive=new THREE.Color(x.d===b?0x2A2410:0x000000); });
+  veLai();
 }
 function dongPanel(){
   chon=null; panel.classList.remove('show');
   meshCVA.forEach(function(x){ x.tuong.emissive=new THREE.Color(0x000000); });
+  veLai();
 }
 document.getElementById('px').onclick=dongPanel;
 
@@ -2903,6 +3064,7 @@ function datGD(i){
     return k===0 ? '<span style="color:#5B5648">'+esc(x)+'</span>' : esc(x);
   }).join('  ·  ');
   if(chon && chon.tuGD!==undefined && !conTonTai(chon, i)) dongPanel();
+  veLai(true);
 }
 sl.oninput=function(){ dungChay(); datGD(+sl.value); cham(); };
 
@@ -2936,18 +3098,36 @@ function datNhan(el, vec){
     el.style.top=((-v3.y*0.5+0.5)*cv.clientHeight)+'px';
   }
 }
-function khung(){
+/* ── vẽ theo nhu cầu ──────────────────────────────────────────────────
+   Bản trước vẽ lại cả cảnh 60 lần mỗi giây kể cả khi chẳng ai chạm vào:
+   máy yếu nóng ran, quạt rú, pin tụt mà màn hình vẫn đứng yên. Nay chỉ vẽ
+   khi camera nhích, nhà đang mọc, cửa sổ đổi cỡ, hoặc ai đó gọi veLai().
+   Đứng yên thì không tốn gì.
+   Độ nét tự điều: khung vẽ quá 40 ms (dưới 25 hình/giây) thì hạ bớt số
+   điểm ảnh, nhanh dưới 18 ms thì nâng dần lên lại. Thôi kéo chừng nửa giây
+   thì vẽ bù một khung nét đủ, nên ảnh đứng yên lúc nào cũng sắc. */
+var viTruoc=new THREE.Vector3(1e9,0,0), huongTruoc=new THREE.Quaternion();
+var prDong=PR_MAX, tbKhung=16, lanTruoc=0, soKhung=0, lucNghi=0;
+function datPR(pr){
+  if(Math.abs(renderer.getPixelRatio()-pr) > 0.01) renderer.setPixelRatio(pr);
+}
+var lanKhung=0;
+function khung(t){
   requestAnimationFrame(khung);
+  t = t || performance.now();
+  /* bước thời gian, chặn trần 100 ms để quay lại tab khỏi nhảy cóc */
+  var dt = lanKhung ? Math.min(t - lanKhung, 100) : 16.7;
+  lanKhung = t;
+  var kNgoai = buoc(0.11, dt), kNha = buoc(0.13, dt);
   if(!keo && ranhCh && Date.now()-ranhCh>20000){
     if(Math.abs(tgt.th-GOC.th)>0.01||Math.abs(tgt.ph-GOC.ph)>0.01||Math.abs(tgt.r-GOC.r)>1) ve();
     ranhCh=0;
   }
-  dat();
-  kim.style.transform='rotate('+(cam.th*180/Math.PI).toFixed(1)+'deg)';
-  var w=cv.clientWidth,h=cv.clientHeight,pr=renderer.getPixelRatio();
-  if(cv.width!==Math.floor(w*pr)||cv.height!==Math.floor(h*pr)){
-    renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix();
-  }
+  dat(dt);
+  var camDoi = camera.position.distanceToSquared(viTruoc) > 1e-6 ||
+               1-Math.abs(camera.quaternion.dot(huongTruoc)) > 1e-10;
+  var dangDong = camDoi;   /* có gì đang chuyển động liên tục không */
+
   /* sân thể thao, tường bao, nhà ngoài phố hiện dần theo giai đoạn */
   /* Sân thể thao chỉ có từ giai đoạn dự án trường chất lượng cao. Trước
      đó KHÔNG được để lại cái nhãn nổi lửng lơ giữa bãi đất trống — bản
@@ -2956,11 +3136,13 @@ function khung(){
   lopSan.visible = gd >= (D.sanBong[0].tuGD||0);
   elSan.style.display = lopSan.visible ? '' : 'none';
   lopTuong.visible = gd >= 4;
+  var dangMoc = false;
   /* nhà ngoài phố cũng MỌC LÊN thay vì hiện ra như ma */
   Object.keys(lopNhaNgoai).forEach(function(k){
     var L=lopNhaNgoai[k];
-    var muc = gd >= L.tuGD ? 1 : 0;
-    if(Math.abs(muc-L.p) > 0.002) L.p += (muc-L.p)*0.11; else L.p = muc;
+    var muc = gd >= L.tuGD ? 1 : 0, p0 = L.p;
+    if(Math.abs(muc-L.p) > 0.002) L.p += (muc-L.p)*kNgoai; else L.p = muc;
+    if(L.p !== p0) dangMoc = true;
     if(L.p <= 0.002){ L.G.visible=false; return; }
     L.G.visible=true;
     var e = L.p<0.5 ? 4*L.p*L.p*L.p : 1-Math.pow(-2*L.p+2,3)/2;
@@ -2974,21 +3156,39 @@ function khung(){
 
   /* nhà mọc lên / lún xuống theo giai đoạn */
   meshCVA.forEach(function(t){
-    var muc = conTonTai(t.d, gd) ? 1 : 0;
-    if(Math.abs(muc-t.p) > 0.002) t.p += (muc-t.p)*0.13; else t.p = muc;
+    var muc = conTonTai(t.d, gd) ? 1 : 0, p0 = t.p;
+    if(Math.abs(muc-t.p) > 0.002) t.p += (muc-t.p)*kNha; else t.p = muc;
+    if(t.p !== p0) dangMoc = true;
     if(t.p <= 0.002){ t.G.visible=false; return; }
     t.G.visible=true;
     var e = t.p<0.5 ? 4*t.p*t.p*t.p : 1-Math.pow(-2*t.p+2,3)/2;
     t.G.scale.y = Math.max(0.0001, e);
-    var dangMoc = e < 0.999;
+    var dangMoc1 = e < 0.999;
     for(var i=0;i<t.mats.length;i++){
       var m=t.mats[i];
       /* transparent:true luôn bật khiến mặt sau lọt qua mặt trước.
          Chỉ bật khi nhà đang mọc, xong thì tắt hẳn cho khối đặc. */
-      if(m.transparent !== dangMoc){ m.transparent = dangMoc; m.needsUpdate = true; }
-      m.opacity = dangMoc ? (0.2+0.8*e) : 1;
+      if(m.transparent !== dangMoc1){ m.transparent = dangMoc1; m.needsUpdate = true; }
+      m.opacity = dangMoc1 ? (0.2+0.8*e) : 1;
     }
   });
+  if(dangMoc){ dangDong = true; renderer.shadowMap.needsUpdate = true; }
+
+  /* đang động thì vẽ ở độ nét tự điều; nghỉ đủ lâu thì vẽ bù một khung nét đủ */
+  if(dangDong){ lucNghi = 0; datPR(prDong); }
+  else if(!lucNghi) lucNghi = t;
+  else if(t - lucNghi > 450 && renderer.getPixelRatio() < PR_MAX - 0.01){ datPR(PR_MAX); canVe = Math.max(canVe, 1); }
+
+  var w=cv.clientWidth, h=cv.clientHeight, pr=renderer.getPixelRatio();
+  if(cv.width!==Math.floor(w*pr)||cv.height!==Math.floor(h*pr)){
+    renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix();
+    canVe = Math.max(canVe, 1);
+  }
+  if(!dangDong && canVe <= 0){ lanTruoc = 0; return; }
+  if(canVe > 0) canVe--;
+  viTruoc.copy(camera.position); huongTruoc.copy(camera.quaternion);
+
+  kim.style.transform='rotate('+(cam.th*180/Math.PI).toFixed(1)+'deg)';
   nhanCVA.forEach(function(x, i){
     if(!x.el) return;
     var t = meshCVA[i];
@@ -3010,10 +3210,28 @@ function khung(){
     if(hienPho) datNhan(x.el, x.v);
   });
   renderer.render(scene,camera);
+
+  /* đo nhịp giữa hai khung vẽ liền nhau để điều độ nét */
+  if(dangDong && lanTruoc){
+    tbKhung = tbKhung*0.85 + Math.min(t-lanTruoc, 250)*0.15;
+    if(++soKhung >= 12){
+      soKhung = 0;
+      if(tbKhung > 40 && prDong > 0.75) prDong = Math.max(0.75, prDong*0.85);
+      else if(tbKhung < 18 && prDong < PR_MAX) prDong = Math.min(PR_MAX, prDong*1.12);
+    }
+  }
+  lanTruoc = dangDong ? t : 0;
 }
 /* Chỉ bật khi mở trang với ?debug: lộ cảnh 3D ra cho tools/kiemtra.html đo.
    Bình thường không có gì thay đổi. */
 if(/[?&]debug(&|=|$)/.test(location.search))
-  window.SABAN_DEBUG = {scene:scene, camera:camera, meshCVA:meshCVA, nutPhu:nutPhu, nutCong:nutCong};
+  window.SABAN_DEBUG = {scene:scene, camera:camera, meshCVA:meshCVA, nutPhu:nutPhu, nutCong:nutCong,
+    renderer:renderer, dangNap:function(){ return dangNap; }, veLai:veLai, doCu:dsVetO,
+    /* đặt camera ngay tức thì, cho bộ đo và ảnh chụp: {th, ph, r, x, z} */
+    nhin:function(o){
+      ['th','ph','r'].forEach(function(k){ if(o[k]!=null){ tgt[k]=cam[k]=o[k]; } });
+      if(o.x!=null) tam.x=o.x; if(o.z!=null) tam.z=o.z; if(o.y!=null) tam.y=o.y;
+      ranhCh=0; veLai();
+    }};
 ve(); khung();
 })();
