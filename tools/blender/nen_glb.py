@@ -1,13 +1,18 @@
 """Nén ảnh bên trong một tệp .glb: ảnh PNG không cần trong suốt đổi sang JPEG.
 
 Bộ xuất glTF của Blender gói kênh nhám và AO thành PNG (nặng gấp 3-4 lần JPEG).
-Chạy:  python nen_glb.py vao.glb ra.glb [chất lượng=85]
+Chạy:  python nen_glb.py vao.glb ra.glb [chất lượng=85] [--toi-da 512]
+  --toi-da N   thu mọi ảnh lớn hơn N px về N px (cạnh dài), cả ảnh trong suốt.
 """
 import sys, json, struct, io
 from PIL import Image
 
-vao, ra = sys.argv[1], sys.argv[2]
-q = int(sys.argv[3]) if len(sys.argv) > 3 else 85
+ts = sys.argv[1:]
+toi_da = None
+if '--toi-da' in ts:
+    k = ts.index('--toi-da'); toi_da = int(ts[k + 1]); del ts[k:k + 2]
+vao, ra = ts[0], ts[1]
+q = int(ts[2]) if len(ts) > 2 else 85
 b = open(vao, 'rb').read()
 jl = struct.unpack('<I', b[12:16])[0]
 j = json.loads(b[20:20 + jl])
@@ -18,6 +23,18 @@ moi, lech = bytearray(), {}
 for i, v in enumerate(bv):
     du = bin_[v.get('byteOffset', 0): v.get('byteOffset', 0) + v['byteLength']]
     im = anh_bv.get(i)
+    if im is not None and toi_da:
+        anh = Image.open(io.BytesIO(du))
+        if max(anh.size) > toi_da:
+            k = toi_da / max(anh.size)
+            anh = anh.resize((max(1, round(anh.size[0] * k)), max(1, round(anh.size[1] * k))), Image.LANCZOS)
+            o = io.BytesIO()
+            if im.get('mimeType') == 'image/png':
+                anh.save(o, 'PNG', optimize=True)
+            else:
+                anh.convert('RGB').save(o, 'JPEG', quality=q, optimize=True)
+            print(f"  {im.get('name')}: thu về {anh.size}, {len(du) // 1024} -> {o.tell() // 1024} KB")
+            du = o.getvalue()
     if im is not None and im.get('mimeType') == 'image/png':
         anh = Image.open(io.BytesIO(du))
         trong_suot = anh.mode in ('RGBA', 'LA') and anh.getchannel('A').getextrema()[0] < 250
