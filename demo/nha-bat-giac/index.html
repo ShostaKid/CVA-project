@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo · Nhà Bát Giác dựng bằng Blender</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:#cfd6db;
+    font-family:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#1f1d1a}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #hop{position:absolute;left:16px;top:16px;max-width:330px;padding:14px 16px;border-radius:12px;
+    background:rgba(255,255,255,.9);backdrop-filter:blur(8px);box-shadow:0 2px 14px rgba(0,0,0,.15)}
+  #hop h1{font-size:16px;font-weight:600}
+  #hop p{font-size:12.5px;color:#655f53;margin-top:4px;line-height:1.5}
+  .hang{display:flex;gap:6px;flex-wrap:wrap;margin-top:11px}
+  button{border:none;background:#efebe2;color:#3f3a30;font:600 12.5px inherit;font-family:inherit;
+    padding:7px 11px;border-radius:7px;cursor:pointer}
+  button.on{background:#2f4f3c;color:#fff}
+  label{display:flex;align-items:center;gap:10px;font-size:12.5px;color:#4f493d;margin-top:11px}
+  input[type=range]{flex:1}
+  #tai{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-size:14px;color:#4f493d;background:#cfd6db;transition:opacity .4s}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="tai">Đang tải mô hình…</div>
+<div id="hop">
+  <h1>Nhà Bát Giác · bản dựng thử</h1>
+  <p>Dựng bằng Blender theo ảnh chụp và mặt bằng OSM, texture quét thật (CC0),
+     bóng góc nướng sẵn, ánh sáng trời HDRI.</p>
+  <div class="hang" id="goc">
+    <button data-g="saban" class="on">Góc sa bàn</button>
+    <button data-g="nguoi">Ngang tầm mắt</button>
+    <button data-g="anh">Góc như ảnh</button>
+  </div>
+  <label>Giờ <input type="range" id="gio" min="6.5" max="17.5" step="0.1" value="15.5"><span id="gioTxt"></span></label>
+  <div class="hang">
+    <button id="bAO" class="on">Bóng góc (AO)</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "../../vendor/three-0.187/three.module.js",
+  "three/addons/": "../../vendor/three-0.187/addons/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const cv = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.3, 2000);
+const controls = new OrbitControls(camera, cv);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 6; controls.maxDistance = 220;
+
+/* ── trời + ánh sáng môi trường ─────────────────────────────────────── */
+const pmrem = new THREE.PMREMGenerator(renderer);
+new HDRLoader().load('troi.hdr', (hdr) => {
+  hdr.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = pmrem.fromEquirectangular(hdr).texture;
+  scene.background = hdr;
+  scene.backgroundIntensity = 0.9;
+  scene.environmentIntensity = 0.5;
+});
+scene.fog = new THREE.Fog(0xcfd6db, 120, 420);
+
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, near: 1, far: 260 });
+sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
+scene.add(sun, sun.target);
+
+/* ── nền cỏ ─────────────────────────────────────────────────────────── */
+const tl = new THREE.TextureLoader();
+function lap(t, n, mau) {
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(n, n);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  if (mau) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const R = 160, O = 3.5;                     // bán kính nền, mỗi ô cỏ 3.5 m
+const co = new THREE.Mesh(new THREE.CircleGeometry(R, 96), new THREE.MeshStandardMaterial({
+  map: lap(tl.load('co_diff.jpg'), 2 * R / O, true),
+  normalMap: lap(tl.load('co_nor_gl.jpg'), 2 * R / O),
+  roughnessMap: lap(tl.load('co_rough.jpg'), 2 * R / O),
+  color: 0x93b072, roughness: 1
+}));
+co.rotation.x = -Math.PI / 2; co.receiveShadow = true;
+scene.add(co);
+/* vệt đậm nhạt lớn (cỏ tốt, cỏ cháy, đất) để nền không lặp như tấm thảm */
+const bienThien = (() => {
+  const n = 128, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d'), d = g.createImageData(n, n), R = ngauNhien(42);
+  const luoi = (k) => { const a = []; for (let i = 0; i < k * k; i++) a.push(R()); return a; };
+  const tang = [[4, .5], [8, .3], [16, .2]].map(([k, w]) => [k, w, luoi(k)]);
+  const mn = (t) => t * t * (3 - 2 * t);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let v = 0;
+    for (const [k, w, l] of tang) {
+      const fx = x / n * k, fy = y / n * k, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = mn(fx - x0), ty = mn(fy - y0);
+      const L = (i, j) => l[((j % k) * k + (i % k))];
+      v += w * ((L(x0, y0) * (1 - tx) + L(x0 + 1, y0) * tx) * (1 - ty) + (L(x0, y0 + 1) * (1 - tx) + L(x0 + 1, y0 + 1) * tx) * ty);
+    }
+    const i = 4 * (y * n + x); d.data[i] = d.data[i + 1] = d.data[i + 2] = v * 255; d.data[i + 3] = 255;
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+})();
+co.material.onBeforeCompile = (sh) => {
+  sh.uniforms.bienThien = { value: bienThien };
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vNen;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\nvNen = uv;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vNen;\nuniform sampler2D bienThien;')
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      float bt = texture2D(bienThien, vNen * 5.0).r;
+      diffuseColor.rgb *= mix(vec3(0.95, 0.80, 0.62), vec3(0.80, 1.08, 0.82), smoothstep(0.3, 0.7, bt));`);
+};
+
+/* ── nhà ────────────────────────────────────────────────────────────── */
+let nha;
+new GLTFLoader().load('nha_bat_giac.glb', (g) => {
+  nha = g.scene;
+  nha.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    const m = o.material;
+    if (m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    if (m.name === 'LanCan') { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; }
+    if (m.name === 'Kinh') { m.envMapIntensity = 1.6; }
+  });
+  scene.add(nha);
+  fetch('nha_bat_giac.json').then((r) => r.json()).then((meta) => new GLTFLoader().load('cay.glb', (c) => {
+    trongCay(c.scene, meta.mat_bang);
+    document.getElementById('tai').style.opacity = 0;
+    setTimeout(() => document.getElementById('tai').remove(), 500);
+    datGoc('saban', true);
+  }));
+});
+
+/* ── cây: 3 mẫu cây lớn + 1 bụi, nhân bản quanh nhà ──────────────────── */
+function ngauNhien(hat) { return () => (hat = (hat * 16807) % 2147483647) / 2147483647; }
+function trongCay(goc, matBang) {
+  const mau = {};
+  goc.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    const m = o.material;
+    if (m.name === 'La') {
+      m.alphaTest = 0.45; m.alphaToCoverage = true; m.side = THREE.DoubleSide; m.transparent = false;
+      m.vertexColors = true;
+      // tối dần vào lõi tán và phía dưới tán: giả bóng lá che nhau
+      const g = o.geometry, p = g.attributes.position;
+      g.computeBoundingBox();
+      const b = g.boundingBox, c = b.getCenter(new THREE.Vector3()), r = b.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+      const col = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) {
+        const dx = (p.getX(i) - c.x) / r.x, dy = (p.getY(i) - c.y) / r.y, dz = (p.getZ(i) - c.z) / r.z;
+        const k = THREE.MathUtils.clamp(0.42 + 0.5 * Math.hypot(dx, dy, dz) + 0.16 * dy, 0.35, 1.05);
+        col[3 * i] = col[3 * i + 1] = col[3 * i + 2] = k;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+  });
+  goc.children.forEach((o) => { mau[o.name] = o; });
+  const R = ngauNhien(1908);
+  const lon = ['Cay1', 'Cay2', 'Cay3'];
+  const dat = (ten, x, z, s) => {
+    const o = mau[ten].clone();
+    o.position.set(x, 0, z); o.rotation.y = R() * Math.PI * 2; o.scale.setScalar(s);
+    scene.add(o);
+  };
+  // cây lớn: vòng quanh nhà, chừa khoảng trống trước mặt nam cho các góc máy
+  let dem = 0;
+  while (dem < 34) {
+    const a = R() * Math.PI * 2, r = 25 + R() * 55;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (z > 12 && z < 58 && x > -24 && x < 34) continue;
+    dat(lon[Math.floor(R() * 3)], x, z, 0.8 + R() * 0.45); dem++;
+  }
+  dat('Cay3', -24, 21, 1.0); dat('Cay1', 33, 25, 0.95);          // hai cây đóng khung mặt tiền
+  // bụi thấp sát viền sỏi, chừa chỗ ghế đá
+  const n = matBang.length;
+  let dai = null;
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = matBang[i], [bx, bz] = matBang[(i + 1) % n];
+    const L = Math.hypot(bx - ax, bz - az), nz = (bx - ax) / L;
+    if (nz > 0.9 && (!dai || L > dai.L)) dai = { i, L };
+  }
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = matBang[i], [bx, bz] = matBang[(i + 1) % n];
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L < 3) continue;
+    const dx = (bx - ax) / L, dz = (bz - az) / L, nx = -dz, nz = dx;
+    for (let s = 1.2; s < L - 1.2; s += 1.5 + R() * 0.6) {
+      if (dai && i === dai.i && (Math.abs(s - 0.32 * L) < 2.2 || Math.abs(s - 0.62 * L) < 2.2)) continue;
+      const o = 2.5 + R() * 0.4;
+      dat('Bui1', ax + dx * s + nx * o, az + dz * s + nz * o, 0.8 + R() * 0.5);
+    }
+  }
+}
+
+/* ── hậu kỳ: GTAO cho bóng góc trong khung hình ─────────────────────── */
+const rt = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType });
+const composer = new EffectComposer(renderer, rt);
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, 1, 1);
+gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 16 });
+gtao.blendIntensity = 0.85;
+composer.addPass(gtao);
+composer.addPass(new OutputPass());
+
+/* ── nắng theo giờ (Hà Nội, khoảng tháng 10) ─────────────────────────── */
+const gio = document.getElementById('gio'), gioTxt = document.getElementById('gioTxt');
+function datNang() {
+  const h = +gio.value;
+  const t = (h - 12) / 6;                        // -1 sáng sớm, 0 trưa, 1 chiều tối
+  const cao = Math.max(0.06, Math.cos(t * Math.PI / 2) * 1.05);   // độ cao mặt trời (rad), trưa ~60°
+  const phi = t * 1.35;                          // phương vị tính từ hướng nam: âm = đông, dương = tây
+  // trục three.js: +x đông, +z nam
+  const d = new THREE.Vector3(-Math.sin(phi) * Math.cos(cao), Math.sin(cao), Math.cos(phi) * Math.cos(cao));
+  sun.position.copy(d.multiplyScalar(140));
+  const am = Math.min(1, cao / 0.5);
+  sun.color.setRGB(1, 0.80 + 0.17 * am, 0.62 + 0.30 * am);
+  sun.intensity = 1.4 + 2.4 * am;
+  gioTxt.textContent = `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+}
+gio.oninput = datNang; datNang();
+
+/* ── góc máy ────────────────────────────────────────────────────────── */
+const GOC = {
+  saban: { p: [52, 58, 62], t: [0, 3, 0] },
+  nguoi: { p: [-6, 1.7, 30], t: [-2, 6, 0] },
+  anh:   { p: [18, 1.6, 26], t: [2, 7.5, 2] },
+};
+let bay = null;
+function datGoc(k, ngay) {
+  const g = GOC[k];
+  document.querySelectorAll('#goc button').forEach((b) => b.classList.toggle('on', b.dataset.g === k));
+  const p = new THREE.Vector3(...g.p), t = new THREE.Vector3(...g.t);
+  if (ngay) { camera.position.copy(p); controls.target.copy(t); controls.update(); return; }
+  bay = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, s: performance.now() };
+}
+document.querySelectorAll('#goc button').forEach((b) => b.onclick = () => datGoc(b.dataset.g));
+document.getElementById('bAO').onclick = (e) => {
+  gtao.enabled = !gtao.enabled;
+  nha && nha.traverse((o) => { if (o.isMesh) o.material.aoMapIntensity = gtao.enabled ? 1 : 0; });
+  e.target.classList.toggle('on', gtao.enabled);
+};
+
+function coKhung() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', coKhung); coKhung();
+
+renderer.setAnimationLoop(() => {
+  if (bay) {
+    const k = Math.min(1, (performance.now() - bay.s) / 1400), e = k * k * (3 - 2 * k);
+    camera.position.lerpVectors(bay.p0, bay.p, e);
+    controls.target.lerpVectors(bay.t0, bay.t, e);
+    if (k >= 1) bay = null;
+  }
+  controls.update();
+  composer.render();
+});
+window.DEMO = { scene, camera, controls, datGoc, gio, datNang };
+</script>
+</body>
+</html>
