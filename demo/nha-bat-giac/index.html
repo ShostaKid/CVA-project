@@ -28,14 +28,15 @@
 <div id="tai">Đang tải mô hình…</div>
 <div id="hop">
   <h1>Nhà Bát Giác · bản dựng thử</h1>
-  <p>Dựng bằng Blender theo ảnh chụp và mặt bằng OSM, texture quét thật (CC0),
-     bóng góc nướng sẵn, ánh sáng trời HDRI.</p>
+  <p>Dựng bằng Blender theo ảnh chụp, mặt bằng OSM và ảnh vệ tinh (bố cục mái),
+     texture quét thật (CC0), bóng góc và vết ố nướng sẵn, ánh sáng trời HDRI.</p>
   <div class="hang" id="goc">
     <button data-g="saban" class="on">Góc sa bàn</button>
     <button data-g="nguoi">Ngang tầm mắt</button>
     <button data-g="anh">Góc như ảnh</button>
   </div>
   <label>Giờ <input type="range" id="gio" min="6.5" max="17.5" step="0.1" value="15.5"><span id="gioTxt"></span></label>
+  <label>Độ cũ <input type="range" id="doCu" min="0" max="1.5" step="0.05" value="1"><span id="doCuTxt">100%</span></label>
   <div class="hang">
     <button id="bAO" class="on">Bóng góc (AO)</button>
   </div>
@@ -137,6 +138,22 @@ co.material.onBeforeCompile = (sh) => {
 };
 
 /* ── nhà ────────────────────────────────────────────────────────────── */
+/* Vết ố nướng sẵn trong kênh G của ảnh AO (kênh R là AO chuẩn glTF):
+   1 = sạch, 0 = bẩn nhất. Nhân màu vật liệu về phía màu rêu mốc. */
+const BAN = { mau: { value: new THREE.Color(0.17, 0.17, 0.14) }, cuong: { value: 1.0 } };
+const CO_BAN = new Set(['Tuong', 'VoiTrang', 'ChanTuong', 'Ngoi', 'BoMai', 'LanCan', 'SanThuong', 'CuaChop']);
+function themVetO(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.mauBan = BAN.mau; sh.uniforms.cuongDoBan = BAN.cuong;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 mauBan;\nuniform float cuongDoBan;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        #ifdef USE_AOMAP
+        { float sach = texture2D( aoMap, vAoMapUv ).g;
+          diffuseColor.rgb *= mix( vec3( 1.0 ), mauBan, ( 1.0 - sach ) * cuongDoBan ); }
+        #endif`);
+  };
+}
 let nha;
 new GLTFLoader().load('nha_bat_giac.glb', (g) => {
   nha = g.scene;
@@ -147,6 +164,7 @@ new GLTFLoader().load('nha_bat_giac.glb', (g) => {
     if (m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
     if (m.name === 'LanCan') { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; }
     if (m.name === 'Kinh') { m.envMapIntensity = 1.6; }
+    if (CO_BAN.has(m.name) && m.aoMap) themVetO(m);
   });
   scene.add(nha);
   fetch('nha_bat_giac.json').then((r) => r.json()).then((meta) => new GLTFLoader().load('cay.glb', (c) => {
@@ -261,6 +279,10 @@ function datGoc(k, ngay) {
   bay = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, s: performance.now() };
 }
 document.querySelectorAll('#goc button').forEach((b) => b.onclick = () => datGoc(b.dataset.g));
+document.getElementById('doCu').oninput = (e) => {
+  BAN.cuong.value = +e.target.value;
+  document.getElementById('doCuTxt').textContent = Math.round(BAN.cuong.value * 100) + '%';
+};
 document.getElementById('bAO').onclick = (e) => {
   gtao.enabled = !gtao.enabled;
   nha && nha.traverse((o) => { if (o.isMesh) o.material.aoMapIntensity = gtao.enabled ? 1 : 0; });
@@ -285,7 +307,7 @@ renderer.setAnimationLoop(() => {
   controls.update();
   composer.render();
 });
-window.DEMO = { scene, camera, controls, datGoc, gio, datNang };
+window.DEMO = { scene, camera, controls, datGoc, gio, datNang, BAN };
 </script>
 </body>
 </html>

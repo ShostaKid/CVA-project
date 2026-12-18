@@ -60,14 +60,13 @@ Z_GO = 10.22           # mặt trên gờ mái đua = sàn mái bằng
 C1 = (1.78, 4.50)      # đáy / đỉnh ô cửa tầng 1
 C2 = (5.92, 8.50)      # đáy / đỉnh ô cửa tầng 2
 SAU = 0.30             # độ dày tường lộ ra ở má cửa
-DOC_MAI = math.radians(27)
 
 # ── 3. BỘ GOM LƯỚI ───────────────────────────────────────────────────────
 # Mỗi vật liệu: kích thước ô texture (mét). UV tính sẵn theo mét nên texture
 # lặp đúng tỷ lệ thật trên mọi mặt.
 VL = {
     'tuong': 2.0, 'voi': 1.0, 'chan': 2.0, 'ngoi': 2.0, 'boMai': 1.0, 'kinh': 1.0,
-    'chop': None, 'lancan': 0.5, 'sanMai': 2.0, 'soi': 2.0, 'ghe': 1.0, 'kimLoai': 1.0,
+    'chop': None, 'lancan': 0.5, 'sanMai': 3.0, 'soi': 2.0, 'ghe': 1.0, 'kimLoai': 1.0,
 }
 TEN_VL = list(VL)
 
@@ -355,7 +354,7 @@ for c in CANH:
     while u < c.L - 0.30:
         hop_canh('voi', c, u - 0.045, u + 0.045, 0.04, 0.16, Z_DIEM + 0.40, Z_DIEM + 0.55, day=True)
         u += 0.21
-# sàn mái bằng (che khoảng trống bên trong lan can)
+# sàn mái bằng = sân thượng (phần không có mái ngói che)
 G.mat('sanMai', [Vector((p.x, p.y, Z_GO)) for p in P])
 
 # ── 9. LAN CAN MÁI: trụ ở mọi góc, bình ở góc lồi ─────────────────────────
@@ -396,69 +395,123 @@ for i in range(N):
                   [(0.12, 0), (0.16, 0.05), (0.08, 0.12), (0.10, 0.2), (0.20, 0.34), (0.21, 0.46),
                    (0.14, 0.58), (0.07, 0.62), (0.09, 0.68), (0.03, 0.80), (0.0, 0.84)])
 
-# ── 10. MÁI NGÓI: các khối mái chóp đặt chồng lên nhau ───────────────────
-KHOI_MAI = [   # ba góc theo toạ độ sa bàn: góc, góc kề dọc chiều dài, góc kề dọc chiều rộng
-    ((-45.9, -71.8), (-31.0, -71.8), (-45.9, -83.4)),
-    ((-50.1, -71.9), (-45.9, -71.9), (-50.1, -78.4)),
-    ((-42.5, -83.4), (-31.2, -83.4), (-42.5, -92.9)),
-    ((-31.3, -84.7), (-25.2, -84.7), (-31.3, -94.2)),
-    ((-29.7, -94.2), (-25.5, -98.9), (-21.2, -86.8)),
+# ── 10. MÁI NGÓI + SÂN THƯỢNG (theo ảnh vệ tinh Esri World Imagery) ─────
+# Nhìn từ trên: khối mái ngói lớn ở phía bắc, cánh mái thấp hơn chạy sang tây,
+# dải phía nam sâu ~6 m là sân thượng mái bằng (xám trắng), cánh xoay đông bắc
+# có mái riêng. Mỗi khối là một mái chóp trên một hình chữ nhật; chỗ các khối
+# chồng nhau tự thành khe mái (máng xối) như mái thật. Khối phụ đặt thấp hơn vài
+# cm để hai mặt mái trùng phẳng không giành nhau hiển thị (z-fighting).
+DOC_MAI = math.radians(30)
+Z_MAI = Z_GO + 0.50                  # mái đặt trên bậu tường thấp 0.5 m
+LUI_NGOAI = 0.45                     # mép mái lùi vào sau lan can mái
+DUA = 0.25                           # mái đua ra khỏi bậu tường
+# (góc, đầu cạnh 1, đầu cạnh 2) theo toạ độ sa bàn; lùi theo 4 cạnh
+# [cạnh t=0, cạnh s=cuối, cạnh t=cuối, cạnh s=0]; âm = đua ra sân thượng;
+# None = cạnh nằm hẳn trong khối khác (không lùi, không diềm)
+KHOI_MAI = [
+    # khối chính, bờ nóc chạy bắc - nam
+    dict(g=(-42.6, -77.8), e1=(-31.2, -77.8), e2=(-42.6, -93.0),
+         lui=[-0.35, LUI_NGOAI, LUI_NGOAI, LUI_NGOAI], ha=0.0, thu_loi=True),
+    # cánh tây, thấp hơn, chui vào khối chính
+    dict(g=(-45.9, -77.8), e1=(-35.5, -77.8), e2=(-45.9, -83.4),
+         lui=[-0.35, None, LUI_NGOAI, LUI_NGOAI], ha=-0.04),
+    # khối nối sang cánh đông bắc
+    dict(g=(-33.6, -84.7), e1=(-25.2, -84.7), e2=(-33.6, -94.2),
+         lui=[LUI_NGOAI, LUI_NGOAI, LUI_NGOAI, None], ha=-0.04),
+    # cánh đông bắc (xoay chéo)
+    dict(g=(-29.7, -94.2), e1=(-25.5, -98.9), e2=(-21.2, -86.8),
+         lui=[LUI_NGOAI, LUI_NGOAI, LUI_NGOAI, None], ha=-0.08),
 ]
-LUI_MAI = 0.40
 
 
-def mai_chop(goc, ke1, ke2):
-    o = Vector(sang_blender(goc)) - Vector((CX, CY))
-    e1 = Vector(sang_blender(ke1)) - Vector((CX, CY)) - o
-    e2 = Vector(sang_blender(ke2)) - Vector((CX, CY)) - o
-    if e1.length < e2.length:
-        e1, e2 = e2, e1
-    a, b = e1.normalized(), e2.normalized()
-    A, B = e1.length / 2 - LUI_MAI, e2.length / 2 - LUI_MAI
-    tam = o + e1 / 2 + e2 / 2
-    h = B * math.tan(DOC_MAI)
-    z0 = Z_GO + 0.05
+def ngoi_noc(p, q, r=0.12, vl='boMai', doan=6):
+    """Ngói bò (nửa ống) phủ dọc bờ nóc / bờ chảy từ p tới q."""
+    d = (q - p)
+    if d.length < 0.05:
+        return
+    d.normalize()
+    w = d.cross(Vector((0, 0, 1)))
+    w = w.normalized() if w.length > 1e-4 else Vector((1, 0, 0))
+    len_ = w.cross(d).normalized()
+    if len_.z < 0:
+        len_ = -len_
+    vong = []
+    for k in range(doan + 1):
+        g = math.pi * k / doan
+        vong.append(w * math.cos(g) * r + len_ * (math.sin(g) * r * 0.8 + 0.03))
+    for k in range(doan):
+        a0, a1 = p + vong[k], p + vong[k + 1]
+        b0, b1 = q + vong[k], q + vong[k + 1]
+        quad = [a0, b0, b1, a1]
+        G.mat(vl, quad if phap(quad).dot(vong[k] + vong[k + 1]) > 0 else quad[::-1])
 
-    def V(x, y, z):
-        q = tam + a * x + b * y
+
+def mai_chop(g, e1, e2, lui, ha=0.0, thu_loi=False):
+    o = Vector(sang_blender(g)) - Vector((CX, CY))
+    v1 = Vector(sang_blender(e1)) - Vector((CX, CY)) - o
+    v2 = Vector(sang_blender(e2)) - Vector((CX, CY)) - o
+    a, b = v1.normalized(), v2.normalized()
+    L1, L2 = v1.length, v2.length
+    l = [0.0 if x is None else x for x in lui]
+    s0, s1 = l[3], L1 - l[1]
+    t0, t1 = l[0], L2 - l[2]
+    z0 = Z_MAI + ha
+
+    def V(s, t, z):
+        q = o + a * s + b * t
         return Vector((q.x, q.y, z))
 
-    c = [V(-A, -B, z0), V(A, -B, z0), V(A, B, z0), V(-A, B, z0)]
-    r1, r2 = V(-(A - B), 0, z0 + h), V(A - B, 0, z0 + h)
-    mat_mai = [[c[0], c[1], r2, r1], [c[1], c[2], r2], [c[2], c[3], r1, r2], [c[3], c[0], r1]]
+    A, B = (s1 - s0) / 2, (t1 - t0) / 2
+    sm, tm = (s0 + s1) / 2, (t0 + t1) / 2
+    c = [V(s0, t0, z0), V(s1, t0, z0), V(s1, t1, z0), V(s0, t1, z0)]
+    if A >= B:
+        h = B * math.tan(DOC_MAI)
+        r1, r2 = V(sm - (A - B), tm, z0 + h), V(sm + (A - B), tm, z0 + h)
+        mat_mai = [[c[0], c[1], r2, r1], [c[1], c[2], r2], [c[2], c[3], r1, r2], [c[3], c[0], r1]]
+        bo_chay = [(c[0], r1), (c[3], r1), (c[1], r2), (c[2], r2)]
+    else:
+        h = A * math.tan(DOC_MAI)
+        r1, r2 = V(sm, tm - (B - A), z0 + h), V(sm, tm + (B - A), z0 + h)
+        mat_mai = [[c[0], c[1], r1], [c[1], c[2], r2, r1], [c[2], c[3], r2], [c[3], c[0], r1, r2]]
+        bo_chay = [(c[0], r1), (c[1], r1), (c[2], r2), (c[3], r2)]
     for m in mat_mai:
         m = [p for k, p in enumerate(m) if (p - m[k - 1]).length > 1e-4]
         if phap(m).z < 0:
             m = m[::-1]
-        # UV: u dọc mái hiên, v theo sườn dốc -> hàng ngói chạy ngang đúng hướng
         n = phap(m)
-        t = Vector((-n.y, n.x, 0)).normalized()
-        s = n.cross(t)
-        G.mat('ngoi', m, uv=[(p.dot(t) / 2.0, p.dot(s) / 2.0) for p in m])
-    # bờ nóc, bờ chảy
-    for p, q in [(r1, r2), (c[0], r1), (c[3], r1), (c[1], r2), (c[2], r2)]:
-        if (q - p).length < 0.05:
+        t = Vector((-n.y, n.x, 0)).normalized()      # dọc mái hiên
+        sd = n.cross(t)                             # lên theo sườn dốc
+        G.mat('ngoi', m, uv=[(p.dot(t) / 2.0, p.dot(sd) / 2.0) for p in m])
+    for p, q in [(r1, r2)] + bo_chay:
+        ngoi_noc(p, q)
+    # bậu tường dưới mái (lùi vào sau mép mái DUA mét), diềm mái, trần hiên
+    k = [V(s0 + DUA, t0 + DUA, 0), V(s1 - DUA, t0 + DUA, 0), V(s1 - DUA, t1 - DUA, 0), V(s0 + DUA, t1 - DUA, 0)]
+    canh_trong = [lui[0] is None, lui[1] is None, lui[2] is None, lui[3] is None]
+    for i in range(4):
+        if canh_trong[i]:
             continue
-        d = (q - p).normalized()
-        ngang = Vector((-d.y, d.x, 0))
-        ngang = ngang.normalized() * 0.11 if ngang.length > 1e-4 else Vector((0.11, 0, 0))
-        len_ = Vector((0, 0, 0.10))
-        g = [p - ngang, p + ngang, q + ngang, q - ngang]
-        G.tu_giac('boMai', g[0] + len_, g[1] + len_, g[2] + len_, g[3] + len_)
-        G.tu_giac('boMai', g[1], g[2], g[2] + len_, g[1] + len_)
-        G.tu_giac('boMai', g[3], g[0], g[0] + len_, g[3] + len_)
-    # diềm mái
-    for k in range(4):
-        p, q = c[k], c[(k + 1) % 4]
-        G.tu_giac('voi', p - Vector((0, 0, 0.12)), q - Vector((0, 0, 0.12)), q, p)
-    return r1, r2, z0 + h
+        p, q = k[i], k[(i + 1) % 4]
+        wall = [Vector((p.x, p.y, Z_GO)), Vector((q.x, q.y, Z_GO)), Vector((q.x, q.y, z0 - 0.14)),
+                Vector((p.x, p.y, z0 - 0.14))]
+        G.mat('tuong', wall if phap(wall).dot(Vector((*(((p + q) / 2) - V(sm, tm, 0)).xy, 0))) > 0 else wall[::-1])
+        e0, e1_ = c[i], c[(i + 1) % 4]
+        cl = [e0 - Vector((0, 0, 0.14)), e1_ - Vector((0, 0, 0.14)), e1_, e0]
+        G.mat('voi', cl if phap(cl).dot(Vector((*(((e0 + e1_) / 2) - V(sm, tm, 0)).xy, 0))) > 0 else cl[::-1])
+        tr = [e0 - Vector((0, 0, 0.14)), e1_ - Vector((0, 0, 0.14)),
+              Vector((q.x, q.y, z0 - 0.14)), Vector((p.x, p.y, z0 - 0.14))]
+        G.mat('voi', tr if phap(tr).z < 0 else tr[::-1])
+        if lui[i] is not None and lui[i] < 0:
+            # máng xối tôn dọc mép mái đua ra sân thượng
+            ra = (e0 + e1_) / 2 - V(sm, tm, z0)
+            ra = Vector((ra.x, ra.y, 0)).normalized() * 0.08
+            ngoi_noc(e0 + ra - Vector((0, 0, 0.16)), e1_ + ra - Vector((0, 0, 0.16)), r=0.08, vl='kimLoai')
+    if thu_loi:
+        m = (r1 + r2) / 2
+        tron_xoay('kimLoai', Vector((m.x, m.y)), m.z + 0.08, [(0.03, 0), (0.02, 2.4), (0.0, 2.5)], doan=6)
 
 
-dinh = [mai_chop(*k) for k in KHOI_MAI]
-# cột thu lôi trên nóc khối chính (thấy rõ trong ảnh 2)
-r1, r2, zt = dinh[0]
-m = (r1 + r2) / 2
-tron_xoay('kimLoai', Vector((m.x, m.y)), zt, [(0.03, 0), (0.02, 2.4), (0.0, 2.5)], doan=6)
+for k in KHOI_MAI:
+    mai_chop(**k)
 
 # ── 11. SÂN QUANH NHÀ: viền sỏi + hai ghế đá như trong ảnh 1 ──────────────
 ngoai = lui_mieng(1.8)
@@ -563,11 +616,12 @@ VAT_LIEU = {
     'chan':   tao_vl('ChanTuong', 'chan_mau.jpg', nor='chan_nor.jpg', rough_v=0.9),
     'ngoi':   tao_vl('Ngoi', 'ngoi_mau.jpg', nor='roof_tiles_14_nor_gl.jpg',
                      rough='roof_tiles_14_rough.jpg'),
-    'boMai':  tao_vl('BoMai', mau_rgb=(0.30, 0.12, 0.07), rough_v=0.85),
+    'boMai':  tao_vl('BoMai', mau_rgb=(0.17, 0.065, 0.04), rough_v=0.85),
     'kinh':   tao_vl('Kinh', mau_rgb=(0.035, 0.045, 0.05), rough_v=0.12),
     'chop':   tao_vl('CuaChop', 'chop_mau.jpg', nor='chop_nor.jpg', rough_v=0.6),
     'lancan': tao_vl('LanCan', 'lancan.png', nor='lancan_nor.jpg', rough_v=0.8, alpha=True, hai_mat=True),
-    'sanMai': tao_vl('SanMai', mau_rgb=(0.32, 0.31, 0.29), rough_v=0.9),
+    'sanMai': tao_vl('SanThuong', 'dirty_concrete_diff.jpg', nor='dirty_concrete_nor_gl.jpg',
+                     rough='dirty_concrete_rough.jpg'),
     'soi':    tao_vl('Soi', 'gravel_ground_01_diff.jpg', nor='gravel_ground_01_nor_gl.jpg',
                      rough='gravel_ground_01_rough.jpg'),
     'ghe':    tao_vl('GheDa', mau_rgb=(0.36, 0.36, 0.33), rough_v=0.9),
@@ -576,7 +630,7 @@ VAT_LIEU = {
 for k in TEN_VL:
     me.materials.append(VAT_LIEU[k])
 
-# ── 13. NƯỚNG AO vào UV thứ hai ──────────────────────────────────────────
+# ── 13. NƯỚNG AO vào UV thứ hai (kênh R) ──────────────────────────────────────────
 uv_ao = me.uv_layers.new(name='AO')
 me.uv_layers.active = uv_ao
 bpy.ops.object.mode_set(mode='EDIT')
@@ -602,6 +656,150 @@ AO_IMG.pixels.foreach_get(px)
 px = px.reshape(-1, 4)
 v = 0.12 + 0.88 * px[:, 0]
 px[:, 0] = px[:, 1] = px[:, 2] = v
+AO_IMG.pixels.foreach_set(px.ravel())
+
+# ── 13b. NƯỚNG VẾT Ố vào kênh G của cùng ảnh ──────────────────────────────
+# glTF chỉ đọc kênh R làm AO, nên kênh G để trống được: cất "độ sạch" vào đó
+# (1 = sạch, 0 = bẩn nhất). Trang web nhân màu vật liệu với kênh này.
+# Không vẽ tay, tất cả tính từ hình khối:
+#   · vệt nước chảy: bắn tia thẳng lên từ mặt tường, gặp gờ / bậu / ban công thì
+#     nước nhỏ từ mép đó chảy thành vệt dọc, nhạt dần theo khoảng cách;
+#   · ẩm chân tường: dưới 1.4 m, loang theo nhiễu;
+#   · mốc, rêu: từng mảng trên mặt hướng lên trời (đỉnh gờ, bậu, mái, sân thượng);
+#   · loang lổ chung: vệt lớn, nhẹ, cho tường không đều màu như mới quét vôi.
+VET_O = bpy.data.images.new('VetO', 2048, 2048, alpha=False)
+VET_O.colorspace_settings.name = 'Non-Color'
+mb = bpy.data.materials.new('NuongVetO')
+nt = mb.node_tree; ND = nt.nodes; LK = nt.links
+for n in list(ND):
+    ND.remove(n)
+
+
+def noi(x, o):
+    if isinstance(x, (int, float)):
+        o.default_value = x
+    else:
+        LK.new(x, o)
+
+
+def vec(x, y, z):
+    c = ND.new('ShaderNodeCombineXYZ')
+    for i, v in enumerate((x, y, z)):
+        c.inputs[i].default_value = v
+    return c.outputs[0]
+
+
+def nhan_vec(v, k):
+    m = ND.new('ShaderNodeVectorMath'); m.operation = 'MULTIPLY'
+    LK.new(v, m.inputs[0]); m.inputs[1].default_value = k
+    return m.outputs[0]
+
+
+def nhieu_n(v, co, chi_tiet=4.0, nham=0.55):
+    n = ND.new('ShaderNodeTexNoise'); n.noise_dimensions = '3D'
+    LK.new(v, n.inputs['Vector'])
+    n.inputs['Scale'].default_value = co
+    n.inputs['Detail'].default_value = chi_tiet
+    n.inputs['Roughness'].default_value = nham
+    return n.outputs['Fac']
+
+
+def doi(x, a, b, muot=True):
+    """Map Range kẹp [0,1]: a -> 0, b -> 1 (a > b thì đảo chiều)."""
+    m = ND.new('ShaderNodeMapRange'); m.clamp = True
+    m.interpolation_type = 'SMOOTHSTEP' if muot else 'LINEAR'
+    noi(x, m.inputs['Value'])
+    m.inputs['From Min'].default_value = a; m.inputs['From Max'].default_value = b
+    m.inputs['To Min'].default_value = 0.0; m.inputs['To Max'].default_value = 1.0
+    return m.outputs['Result']
+
+
+def pt(op, a, b=0.0):
+    m = ND.new('ShaderNodeMath'); m.operation = op
+    noi(a, m.inputs[0]); noi(b, m.inputs[1])
+    return m.outputs[0]
+
+
+hinh = ND.new('ShaderNodeNewGeometry')
+P_, N_ = hinh.outputs['Position'], hinh.outputs['Normal']
+tachP = ND.new('ShaderNodeSeparateXYZ'); LK.new(P_, tachP.inputs[0])
+tachN = ND.new('ShaderNodeSeparateXYZ'); LK.new(N_, tachN.inputs[0])
+mat_dung = pt('SUBTRACT', 1.0, doi(pt('ABSOLUTE', tachN.outputs[2]), 0.3, 0.6))
+vet = doi(nhieu_n(nhan_vec(P_, (9.0, 9.0, 0.15)), 1.0, 3.0), 0.44, 0.62)
+vet2 = doi(nhieu_n(nhan_vec(P_, (2.3, 2.3, 0.12)), 1.0, 2.0), 0.48, 0.72)
+am = pt('MULTIPLY', doi(tachP.outputs[2], 1.4, 0.0),
+        pt('ADD', 0.5, pt('MULTIPLY', nhieu_n(P_, 1.4), 0.5)))
+reu = pt('MULTIPLY', doi(tachN.outputs[2], 0.6, 0.95),
+         doi(nhieu_n(P_, 0.7, 6.0, 0.6), 0.38, 0.68))
+loang = doi(nhieu_n(P_, 0.22, 3.0), 0.45, 0.75)
+nen = pt('ADD', pt('MULTIPLY', am, 0.55), pt('MULTIPLY', reu, 0.5))
+nen = pt('ADD', nen, pt('MULTIPLY', loang, 0.15))
+nen = pt('ADD', nen, pt('MULTIPLY', pt('MULTIPLY', vet2, mat_dung), 0.22))
+# R = bẩn nền, G = hoa văn vệt dọc, B = 1 đánh dấu điểm ảnh có mặt lưới
+gop = ND.new('ShaderNodeCombineColor')
+noi(nen, gop.inputs[0]); noi(vet, gop.inputs[1]); gop.inputs[2].default_value = 1.0
+phat = ND.new('ShaderNodeEmission')
+ra = ND.new('ShaderNodeOutputMaterial'); LK.new(phat.outputs[0], ra.inputs['Surface'])
+t_vo = ND.new('ShaderNodeTexImage'); ND.active = t_vo
+# vị trí và pháp tuyến cũng nướng bằng EMIT, tự mã hoá về 0..1 cho chắc
+# (kiểu nướng POSITION / NORMAL của Cycles không ghi giá trị thô)
+m_vt = ND.new('ShaderNodeVectorMath'); m_vt.operation = 'MULTIPLY_ADD'
+LK.new(P_, m_vt.inputs[0]); m_vt.inputs[1].default_value = (0.01, 0.01, 0.01)
+m_vt.inputs[2].default_value = (0.5, 0.5, 0.5)
+m_pt = ND.new('ShaderNodeVectorMath'); m_pt.operation = 'MULTIPLY_ADD'
+LK.new(N_, m_pt.inputs[0]); m_pt.inputs[1].default_value = (0.5, 0.5, 0.5)
+m_pt.inputs[2].default_value = (0.5, 0.5, 0.5)
+
+
+def anh_thuc(ten):
+    im = bpy.data.images.new(ten, 2048, 2048, alpha=False, float_buffer=True)
+    im.colorspace_settings.name = 'Non-Color'
+    return im
+
+
+def doc_anh(im):
+    a = np.empty(2048 * 2048 * 4, np.float32)
+    im.pixels.foreach_get(a)
+    return a.reshape(-1, 4)
+
+
+# nướng trên một bản sao mang đúng một vật liệu, bản gốc tạm ẩn khỏi render
+ban = ob.copy(); ban.data = ob.data.copy(); bpy.context.scene.collection.objects.link(ban)
+ob.hide_render = True
+ban.data.materials.clear(); ban.data.materials.append(mb)
+for p_ in ban.data.polygons:
+    p_.material_index = 0
+ban.data.uv_layers.active = ban.data.uv_layers['AO']
+ob.select_set(False); ban.select_set(True); bpy.context.view_layer.objects.active = ban
+sc.cycles.samples = 4                     # chỉ là hàm của vị trí, không cần nhiều mẫu
+anh_E, anh_P, anh_N = anh_thuc('NuongE'), anh_thuc('NuongP'), anh_thuc('NuongN')
+for nguon, im in ((gop.outputs[0], anh_E), (m_vt.outputs[0], anh_P), (m_pt.outputs[0], anh_N)):
+    LK.new(nguon, phat.inputs['Color'])
+    t_vo.image = im
+    bpy.ops.object.bake(type='EMIT', margin=6, uv_layer='AO', use_clear=True)
+bpy.data.objects.remove(ban, do_unlink=True)
+ob.hide_render = False; ob.select_set(True); bpy.context.view_layer.objects.active = ob
+
+# Vệt nước chảy: từ mỗi điểm trên mặt đứng bắn tia thẳng lên. Trúng mặt dưới
+# của gờ, bậu, ban công trong vòng 4 m -> nước nhỏ từ mép đó chảy xuống, đậm
+# ngay dưới gờ rồi nhạt dần theo khoảng cách.
+from mathutils.bvhtree import BVHTree
+cay_bvh = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [list(p_.vertices) for p_ in me.polygons])
+E, Pp, Nn = doc_anh(anh_E), doc_anh(anh_P), doc_anh(anh_N)
+Pp = (Pp[:, :3] - 0.5) * 100.0
+Nn = Nn[:, :3] * 2 - 1
+dung = np.nonzero((E[:, 2] > 0.5) & (np.abs(Nn[:, 2]) < 0.35))[0]
+len_ = Vector((0, 0, 1))
+giot = np.zeros(len(E), np.float32)
+for i in dung:
+    q = Pp[i]; n = Nn[i]
+    goc = Vector((q[0] + n[0] * 0.025, q[1] + n[1] * 0.025, q[2] + 0.01))
+    trung, _, _, d = cay_bvh.ray_cast(goc, len_, 4.0)
+    if trung is not None:
+        giot[i] = math.exp(-d / 1.7)
+print('vệt chảy: bắn', len(dung), 'tia, trúng', int((giot > 0).sum()), 'giot tb', float(giot[dung].mean()))
+tong = E[:, 0] + 1.35 * giot * (0.1 + 0.9 * E[:, 1])
+px[:, 1] = np.where(E[:, 2] > 0.5, 1.0 - np.minimum(tong, 1.0), 1.0)
 AO_IMG.pixels.foreach_set(px.ravel())
 AO_IMG.filepath_raw = os.path.join(os.path.dirname(OUT), 'ao_nha_bat_giac.png')
 AO_IMG.file_format = 'PNG'
