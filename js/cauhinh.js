@@ -51,3 +51,25 @@ DULIEU.phongCach = {
 DULIEU.rongVien = { secondary:3.5, secondary_link:3, tertiary:3, residential:2.4,
                     pedestrian:1.6, service:1.4, footway:1, steps:1, path:1 };
 
+
+/* Mô hình dựng bằng Blender (tools/blender/). Mọi toà trong khuôn viên đều đã có
+   mô hình trong tệp: web tự khớp từng mô hình vào đúng toà theo tâm mặt bằng.
+   "nha" chỉ cần khi muốn chỉ định thẳng tên nút cho một toà. Nạp hỏng thì các
+   toà vẫn hiện bằng khối dựng code như trước.
+   doCu: độ cũ, tức mức vết ố mưa nước. 0 = mới sơn, 1 = như lúc nướng
+   trong Blender, 1.5 = cũ hẳn. doCuRieng ghi đè cho từng toà.
+   Đặt moHinh3D = null để bỏ hẳn mô hình. */
+DULIEU.moHinh3D = {
+  tep: 'mohinh/truong.glb?v=2',
+  nha: { 'Nhà Bát Giác':          'NhaBatGiac',
+         'Hội trường Thăng Long': 'HoiTruong',
+         'Nhà truyền thống':      'NhaTruyenThong' },
+  doCu: 1,
+  /* mái và sàn bê tông phẳng của hội trường hứng vết ố nhiều nhất, để
+     mức 1 thì loang lổ hẳn so với các toà quanh nó */
+  doCuRieng: { 'Hội trường Thăng Long': 0.6 }
+};
+/* Cây trong khuôn viên: mô hình nhẹ (~400 tam giác một cây). Đặt false để
+   quay về mô hình cũ 12.400 tam giác một cây: đẹp gần hơn chút, nhưng nặng
+   gấp ba chục lần và là thủ phạm chính làm máy yếu giật. */
+DULIEU.cayNhe = 'mohinh/cay.glb';
