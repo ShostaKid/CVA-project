@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Sa bàn Trường Bưởi - Chu Văn An</title>
-<link rel="stylesheet" href="css/style.css?v=1">
+<link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
 <div id="app">
@@ -17,6 +17,10 @@
       <div class="tsub">Lớp nền và khu vực xung quanh</div>
       <span class="chip">BƯỚC 1 — NỀN XONG, NHÀ TRƯỜNG CHƯA CHI TIẾT</span>
     </div>
+    <button id="bPhim" title="Tham quan tự động: máy bay qua các công trình chính">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
+      <span>Tham quan</span>
+    </button>
     <div id="lop" class="card"></div>
   </div>
 
@@ -67,6 +71,11 @@
   </div>
 
   <div id="credit">Dữ liệu bản đồ · © OpenStreetMap contributors</div>
+
+  <!-- chế độ tham quan: viền tối, phụ đề, nút thoát -->
+  <div id="toi"></div>
+  <div id="phude"></div>
+  <button id="bThoat">✕ Thoát tham quan</button>
 </div>
 
 <script src="vendor/three.r128.min.js?v=1"></script>
@@ -74,7 +83,7 @@
 <script src="vendor/meshopt_decoder.js?v=2"></script>
 <script src="js/dulieu.js?v=1"></script>
 <script src="js/tainguyen.js?v=1"></script>
-<script src="js/cauhinh.js?v=2"></script>
-<script src="js/app.js?v=2"></script>
+<script src="js/cauhinh.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

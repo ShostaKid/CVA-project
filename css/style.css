@@ -121,3 +121,36 @@
   @media(max-width:900px){
     #topleft{max-width:calc(100% - 90px)}
   }
+
+  /* ── nút tham quan ── */
+  #bPhim{display:flex;align-items:center;gap:6px;height:36px;padding:0 15px 0 11px;
+    border:none;border-radius:18px;background:#3E5C2E;color:#fff;font-size:12.5px;
+    font-weight:600;cursor:pointer;box-shadow:0 2px 12px rgba(0,0,0,.2);white-space:nowrap}
+  #bPhim:hover{background:#355027}
+
+  /* ── CHẾ ĐỘ THAM QUAN: thanh đen trên dưới như phim, giấu bảng điều khiển ── */
+  #app::before,#app::after{content:'';position:absolute;left:0;right:0;height:0;z-index:20;
+    background:#0C0B09;pointer-events:none;transition:height .9s cubic-bezier(.4,0,.2,1)}
+  #app::before{top:0} #app::after{bottom:0}
+  #app.phim::before,#app.phim::after{height:9vh}
+  #topleft,#time,#nav,#labels,#credit,#tMo{transition:opacity .5s}
+  #app.phim #topleft,#app.phim #time,#app.phim #nav,#app.phim #labels,#app.phim #credit,
+  #app.phim #tMo,#app.phim #panel{opacity:0!important;pointer-events:none!important}
+  #toi{position:absolute;inset:0;z-index:5;pointer-events:none;opacity:0;transition:opacity 1.2s;
+    background:radial-gradient(ellipse at center,rgba(0,0,0,0) 52%,rgba(18,14,6,.38) 100%)}
+  #app.phim #toi{opacity:1}
+  #phude{position:absolute;left:6vw;bottom:calc(9vh + 26px);z-index:21;max-width:min(580px,84vw);
+    color:#fff;pointer-events:none;opacity:0;transform:translateY(10px);
+    transition:opacity .8s,transform .8s;text-shadow:0 2px 14px rgba(0,0,0,.65),0 0 2px rgba(0,0,0,.4)}
+  #phude.hien{opacity:1;transform:none}
+  #phude i{display:block;font-style:normal;font-size:11.5px;font-weight:600;letter-spacing:2.2px;
+    text-transform:uppercase;opacity:.88}
+  #phude b{display:block;font-size:clamp(24px,3.4vw,40px);font-weight:600;line-height:1.15;
+    margin-top:6px;letter-spacing:.2px}
+  #phude span{display:block;font-size:14px;line-height:1.6;margin-top:9px;opacity:.94}
+  #bThoat{position:absolute;right:18px;top:calc(9vh + 14px);z-index:22;display:none;
+    border:1px solid rgba(255,255,255,.35);border-radius:18px;background:rgba(0,0,0,.35);
+    color:#fff;font-size:12px;font-weight:600;padding:7px 14px;cursor:pointer;backdrop-filter:blur(4px)}
+  #app.phim #bThoat{display:block}
+  @media(max-width:900px){ #phude span{font-size:13px} }
+

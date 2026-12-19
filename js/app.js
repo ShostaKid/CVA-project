@@ -2510,10 +2510,16 @@ function themVetO(m, doCu){
 /* GLB tính màu theo không gian tuyến tính; sa bàn này dùng thẳng mã màu và
    ảnh như nhau, không đổi gam. Đưa vật liệu GLB về cùng lối ấy, kẻo toà
    Blender nhạt bệch hoặc tối sầm giữa các toà khác. */
-function chinhVatLieu(m, doCu){
+/* Ảnh ngói dùng chung chỉnh theo mái cũ sẫm của Nhà Bát Giác: trung bình chỉ
+   (118, 63, 42). Các dãy nhà trường lợp ngói đỏ cam sáng hơn hẳn (mặt viên ngói
+   mẫu ~178, 76, 57), để nguyên thì nhìn xa cả khuôn viên nâu sẫm. Toà dựng bằng
+   bộ chung (nút Nha_*, Phu_*) được nhuộm sáng ngói và giảm nửa lớp rêu trên mái. */
+var NHUOM_NGOI = new THREE.Color(1.85, 1.32, 1.3);
+function chinhVatLieu(m, doCu, nhaChung){
   if(m.map) m.map.encoding = THREE.LinearEncoding;
   if(m.emissiveMap) m.emissiveMap.encoding = THREE.LinearEncoding;
   if(m.color) m.color.convertLinearToSRGB();
+  if(nhaChung && /^Ngoi(\.|$)/.test(m.name)){ m.color.multiply(NHUOM_NGOI); doCu *= 0.5; }
   if(m.emissive) m.emissive.convertLinearToSRGB();
   if(m.metalness != null) m.metalness = Math.min(m.metalness, 0.2);  /* không có ảnh môi trường để phản chiếu */
   if(m.transparent || m.alphaTest > 0){
@@ -2523,13 +2529,37 @@ function chinhVatLieu(m, doCu){
   if(m.aoMap && !/^(Kinh|KimLoai|TrongNha)/.test(m.name)) themVetO(m, doCu);
   m.needsUpdate = true;
 }
+/* tâm diện tích của mặt bằng, cùng cách tính với tools/blender/xuat_nha.js */
+function tamMatBang(mb){
+  var A=0, cx=0, cz=0;
+  for(var i=0;i<mb.length;i++){
+    var a=mb[(i+mb.length-1)%mb.length], b=mb[i], k=a[0]*b[1]-b[0]*a[1];
+    A+=k; cx+=(a[0]+b[0])*k; cz+=(a[1]+b[1])*k;
+  }
+  return [cx/(3*A), cz/(3*A)];
+}
+/* chi tiết nhỏ không cần đổ bóng: ở cỡ sa bàn không thấy, bỏ đi cho lượt vẽ bóng nhẹ */
+var KHONG_BONG = /^(CuaChop|CuaXanh|TrongNha|OngNuoc|BoMai|GoNau)(\.|$)/;
 function lapMoHinh(g){
   MH.nha = MH.nha || {};
   var daChinh = [];
+  /* Mỗi nút toà trong tệp mang extras "tam" (tâm toà trên sa bàn). Toà nào
+     có tên trong moHinh3D.nha thì lấy đúng nút đó; còn lại khớp theo tâm,
+     lệch dưới 4 m. Thêm toà mới vào tệp là tự ghép, khỏi khai tên. */
+  var theoTam = [];
+  g.scene.traverse(function(o){ if(o.userData && o.userData.tam) theoTam.push(o); });
   meshCVA.forEach(function(t){
     var ten = MH.nha[t.d.ten];
     var nut = ten && g.scene.getObjectByName(ten);
-    if(!nut) return;
+    if(!nut){
+      var c = tamMatBang(t.d.matBang), gan = 4;
+      theoTam.forEach(function(o){
+        var d = Math.hypot(o.userData.tam[0]-c[0], o.userData.tam[1]-c[1]);
+        if(d < gan && !o.userData.daDung){ gan = d; nut = o; }
+      });
+    }
+    if(!nut || nut.userData.daDung) return;
+    nut.userData.daDung = true;
     /* bỏ khối dựng bằng code, giải phóng hình của nó */
     t.G.children.slice().forEach(function(c){
       t.G.remove(c);
@@ -2539,9 +2569,10 @@ function lapMoHinh(g){
     var doCu = (MH.doCuRieng && MH.doCuRieng[t.d.ten] != null) ? MH.doCuRieng[t.d.ten] : DO_CU;
     nut.traverse(function(o){
       if(!o.isMesh) return;
-      o.castShadow = o.receiveShadow = true;
+      o.receiveShadow = true;
+      o.castShadow = !KHONG_BONG.test((Array.isArray(o.material) ? o.material[0] : o.material).name);
       (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
-        if(daChinh.indexOf(m) < 0){ chinhVatLieu(m, doCu); daChinh.push(m); }
+        if(daChinh.indexOf(m) < 0){ chinhVatLieu(m, doCu, /^(Nha_|Phu_)/.test(nut.name)); daChinh.push(m); }
         if(mats.indexOf(m) < 0) mats.push(m);
         if(!tuong && /^(Tuong|TuongVang|BeTong)(\.|$)/.test(m.name)) tuong = m;
       });
@@ -2727,98 +2758,391 @@ var nhanDuong = [];
 });
 
 /* ── camera ───────────────────────────────────────────────────────
-   Ngoài xoay và phóng, nay thêm KÉO MÀN (chuột phải, hoặc giữ Shift, hoặc
-   hai ngón): trước đây camera luôn ngắm vào tâm khuôn viên nên không tài
-   nào lại gần Nhà Bát Giác ở rìa bắc được. */
+   Lối "điện ảnh": mọi chuyển động đều trượt êm theo thời gian, không giật.
+     · lăn chuột / chụm hai ngón: phóng về ĐÚNG điểm dưới con trỏ (bản trước
+       luôn phóng về tâm khuôn viên, nên không tài nào lại gần được Hội trường
+       hay Nhà Bát Giác ở rìa);
+     · bấm vào một toà: camera bay theo đường vòng cung tới khung vừa toà, góc
+       3/4 hơi thấp; nhấp đúp xuống đất: bay tới chỗ đó;
+     · càng lại gần càng hạ được máy xuống gần ngang tầm mắt, nhưng không chui
+       xuống đất hay vào trong nhà;
+     · thả tay khi đang xoay thì máy còn trôi theo đà một chút rồi dừng;
+     · bỏ cái tự bay về góc gốc sau 20 giây: đang đọc bảng thông tin mà camera
+       tự giật đi là khó chịu nhất;
+     · nút Tham quan: thanh đen trên dưới như phim, máy tự bay qua các toà chính.
+   Kéo màn: chuột phải, hoặc giữ Shift, hoặc hai ngón. Phím: mũi tên/WASD kéo,
+   Q/E xoay, +/− phóng, Esc thoát. */
 var GOC={th:-0.42, ph:0.82, r:560};
 var cam={th:GOC.th, ph:GOC.ph, r:GOC.r};
 var tgt={th:GOC.th, ph:GOC.ph, r:GOC.r};
+var R_MIN=14, R_MAX=1400;
 var cxT=0, czT=0;
 D.ranhTruong.forEach(function(p){ cxT+=p[0]; czT+=p[1]; });
 cxT/=D.ranhTruong.length; czT/=D.ranhTruong.length;
 var tamGoc=new THREE.Vector3(cxT,0,czT);
-var tam=new THREE.Vector3(cxT,0,czT), ranhCh=0;
+var tam=new THREE.Vector3(cxT,0,czT);        /* tâm ngắm đang dùng */
+var tamDich=tam.clone();                       /* tâm ngắm đang trượt tới */
+var vTh=0, vPh=0;                              /* đà xoay sau khi thả tay, rad/ms */
+var bay=null;                                  /* chuyến bay đang chạy */
+var phim=null;                                 /* chế độ tham quan */
 
-/* Camera trượt dần về đích. Hệ số tính theo THỜI GIAN chứ không theo số
-   khung: máy yếu vẽ 4 khung/giây thì mỗi khung bước dài hơn, thả chuột ra
-   là dừng sau chừng nửa giây như máy khoẻ, không trôi lừ đừ chục giây. */
+/* Hệ số trượt tính theo THỜI GIAN chứ không theo số khung: máy yếu vẽ 4
+   khung/giây thì mỗi khung bước dài hơn, dừng tay là dừng như máy khoẻ. */
 function buoc(heSo, dt){ return 1 - Math.pow(1 - heSo, dt/16.7); }
+function emRa(x){ return x<0.5 ? 4*x*x*x : 1-Math.pow(-2*x+2,3)/2; }
+function kep(v,a,b){ return Math.max(a, Math.min(b, v)); }
+/* góc nghiêng tối đa: xa thì chếch từ trên xuống, gần thì gần ngang tầm mắt,
+   và camera luôn cao hơn mặt đất 1,7 m */
+function phToiDa(r, y){
+  var t = kep((r-50)/350, 0, 1);
+  var ph = 1.46 - 0.28*t;
+  var k = (1.7 - y)/r;
+  if(k > -1 && k < 1) ph = Math.min(ph, Math.acos(k));
+  return ph;
+}
+
+/* ── khối bao từng toà (hộp xoay theo trục nhà) để camera khỏi chui vào nhà ── */
+var hopNha = meshCVA.map(function(t){
+  var g=gocTrucNha(t.d.matBang), q=xoayDiem(t.d.matBang, g);
+  var x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+  q.forEach(function(p){ x0=Math.min(x0,p[0]); x1=Math.max(x1,p[0]); z0=Math.min(z0,p[1]); z1=Math.max(z1,p[1]); });
+  return {t:t, g:g, x0:x0-0.6, x1:x1+0.6, z0:z0-0.6, z1:z1+0.6,
+          y1:t.d.tang*t.d.caoTang + (t.d.caoMai||3) + 0.8};
+});
+/* tia từ o theo hướng d (đơn vị) cắt hộp: trả về [vào, ra] hoặc null */
+function catHop(h, o, d){
+  var c=Math.cos(-h.g), s=Math.sin(-h.g);
+  var ox=o.x*c-o.z*s, oz=o.x*s+o.z*c, dx=d.x*c-d.z*s, dz=d.x*s+d.z*c;
+  var lo=-1e9, hi=1e9;
+  function truc(oo, dd, a, b){
+    if(Math.abs(dd)<1e-9){ if(oo<a||oo>b){ lo=1; hi=0; } return; }
+    var t1=(a-oo)/dd, t2=(b-oo)/dd; if(t1>t2){ var tt=t1; t1=t2; t2=tt; }
+    lo=Math.max(lo,t1); hi=Math.min(hi,t2);
+  }
+  truc(ox,dx,h.x0,h.x1); truc(o.y,d.y,-1,h.y1); truc(oz,dz,h.z0,h.z1);
+  return hi>=lo && hi>0 ? [lo,hi] : null;
+}
+var huongCam=new THREE.Vector3();
+function chanVaCham(r){
+  huongCam.set(Math.sin(cam.ph)*Math.sin(cam.th), Math.cos(cam.ph), Math.sin(cam.ph)*Math.cos(cam.th));
+  for(var i=0;i<hopNha.length;i++){
+    var h=hopNha[i];
+    if(!h.t.G.visible || h.t.p<0.6) continue;
+    var c=catHop(h, tam, huongCam);
+    if(!c) continue;
+    if(c[0] <= 0){ if(r < c[1]+1.5) r = c[1]+1.5; }      /* tâm ngắm ở trong toà: lùi ra khỏi toà */
+    else if(c[0] < r && r < c[1]) r = Math.max(4, c[0]-1.2);  /* camera lọt vào trong toà: đặt ra trước toà */
+  }
+  return r;
+}
+
 function dat(dt){
-  var k = buoc(0.12, dt || 16.7);
-  cam.th+=(tgt.th-cam.th)*k; cam.ph+=(tgt.ph-cam.ph)*k; cam.r+=(tgt.r-cam.r)*k;
-  camera.position.set(tam.x+cam.r*Math.sin(cam.ph)*Math.sin(cam.th),
-                      tam.y+cam.r*Math.cos(cam.ph),
-                      tam.z+cam.r*Math.sin(cam.ph)*Math.cos(cam.th));
+  dt = dt || 16.7;
+  var bayXong = null;
+  if(bay){
+    var e = Math.min(1, (performance.now()-bay.t0)/bay.dur), s = emRa(e);
+    cam.th = bay.a.th + (bay.b.th-bay.a.th)*s;
+    cam.ph = bay.a.ph + (bay.b.ph-bay.a.ph)*s;
+    /* đường bay vòng cung: lùi ra ở giữa chặng rồi mới sà vào */
+    cam.r = (bay.a.r + (bay.b.r-bay.a.r)*s) * (1 + bay.vong*Math.sin(Math.PI*s));
+    tam.lerpVectors(bay.a.tam, bay.b.tam, s);
+    if(e >= 1){
+      tgt.th=cam.th; tgt.ph=cam.ph; tgt.r=cam.r; tamDich.copy(tam);
+      bayXong = bay.xong; bay = null;
+    }
+  } else {
+    if(phim && phim.dung){                       /* đang dừng ở một cảnh: lượn chậm */
+      tgt.th += phim.dung.xoay*dt/1000;
+      tgt.r = kep(tgt.r*Math.pow(phim.dung.day, dt/1000), R_MIN, R_MAX);
+      if(performance.now() > phim.dung.het){ phim.dung = null; phimTiep(); }
+    } else if(!keo && (vTh || vPh)){             /* trôi theo đà */
+      tgt.th += vTh*dt; tgt.ph += vPh*dt;
+      var gm = Math.exp(-dt/260); vTh*=gm; vPh*=gm;
+      if(Math.abs(vTh)<3e-6 && Math.abs(vPh)<3e-6) vTh=vPh=0;
+    }
+    tgt.ph = kep(tgt.ph, 0.10, phToiDa(tgt.r, tamDich.y));
+    var k = buoc(0.14, dt);
+    cam.th+=(tgt.th-cam.th)*k; cam.ph+=(tgt.ph-cam.ph)*k; cam.r+=(tgt.r-cam.r)*k;
+    tam.lerp(tamDich, k);
+  }
+  var r = chanVaCham(cam.r);
+  camera.position.set(tam.x+r*Math.sin(cam.ph)*Math.sin(cam.th),
+                      tam.y+r*Math.cos(cam.ph),
+                      tam.z+r*Math.sin(cam.ph)*Math.cos(cam.th));
+  if(camera.position.y < 1.2) camera.position.y = 1.2;
   camera.lookAt(tam);
   /* mặt cắt gần theo khoảng cách: xa thì đẩy ra (đỡ nhấp nháy giữa các lớp
      sát nhau), gần thì kéo vào (khỏi cắt cụt toà nhà trước mặt) */
-  var gan = Math.max(0.5, Math.min(10, cam.r*0.02));
+  var gan = kep(r*0.02, 0.4, 10);
   if(Math.abs(gan - camera.near) > camera.near*0.05){ camera.near = gan; camera.updateProjectionMatrix(); }
+  /* sương xa theo độ gần: lại gần thì phố phường phía xa nhạt dần vào hơi
+     sương, tách lớp như ảnh chụp không ảnh; ở góc gốc giữ đúng như cũ */
+  var fn = kep(r*1.25, 220, 700);
+  if(Math.abs(scene.fog.near - fn) > 2){ scene.fog.near = fn; scene.fog.far = fn*2.5; }
+  if(bayXong) bayXong();
 }
-function cham(){ ranhCh=Date.now(); }
+function cham(){}
 function ghim(){   /* giữ tâm ngắm trong phạm vi bản đồ */
-  tam.x=Math.max(-560, Math.min(700, tam.x));
-  tam.z=Math.max(-700, Math.min(420, tam.z));
+  tamDich.x=kep(tamDich.x,-560,700); tamDich.z=kep(tamDich.z,-700,420);
+  tamDich.y=kep(tamDich.y,0,40);
+}
+/* dừng mọi chuyển động tự động khi người xem tự điều khiển */
+function dungBay(){
+  if(bay){ tgt.th=cam.th; tgt.ph=cam.ph; tgt.r=cam.r; tamDich.copy(tam); bay=null; }
+  if(phim) ketThucPhim(false);
+}
+/* bay tới {th, ph, r, tam} trong `ms` mili giây */
+function bayToi(d, ms, vong, xong){
+  var a={th:cam.th, ph:cam.ph, r:cam.r, tam:tam.clone()};
+  var th = d.th!=null ? d.th : cam.th;
+  th = th + Math.round((cam.th-th)/(Math.PI*2))*Math.PI*2;        /* quay đường gần nhất */
+  var b={th:th, ph:d.ph!=null?d.ph:cam.ph, r:kep(d.r!=null?d.r:cam.r, R_MIN, R_MAX),
+         tam:(d.tam||tam).clone()};
+  if(ms==null){
+    var xa = a.tam.distanceTo(b.tam) + Math.abs(a.r-b.r)*0.6;
+    ms = kep(900 + xa*2.4, 1100, 2800);
+  }
+  if(vong==null) vong = a.tam.distanceTo(b.tam) > 140 ? 0.28 : 0.10;
+  vTh=vPh=0;
+  bay={t0:performance.now(), dur:ms, a:a, b:b, vong:vong, xong:xong};
+  veLai();
+}
+
+/* điểm dưới con trỏ: mặt trên các khối nhà nếu trúng, không thì mặt đất */
+var tiaNgam=new THREE.Raycaster(), v2=new THREE.Vector2(), matDat=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+function diemNgam(cx, cy){
+  var rc=cv.getBoundingClientRect();
+  v2.set(((cx-rc.left)/rc.width)*2-1, -((cy-rc.top)/rc.height)*2+1);
+  tiaNgam.setFromCamera(v2, camera);
+  var o=tiaNgam.ray.origin, d=tiaNgam.ray.direction, gan=1e9;
+  hopNha.forEach(function(h){
+    if(!h.t.G.visible || h.t.p<0.6) return;
+    var c=catHop(h, o, d);
+    if(c && c[0]>0 && c[0]<gan) gan=c[0];
+  });
+  var p=new THREE.Vector3();
+  if(!tiaNgam.ray.intersectPlane(matDat, p)) p=null;
+  if(gan<1e9 && (!p || gan < o.distanceTo(p))) p=o.clone().addScaledVector(d, gan);
+  return p;
+}
+/* phóng theo hệ số f (<1 là lại gần) về phía điểm p: điểm p đứng yên trên màn hình */
+function phongVe(f, p){
+  var r0=tgt.r, r1=kep(r0*f, R_MIN, R_MAX); f=r1/r0;
+  if(p){ tamDich.x+=(p.x-tamDich.x)*(1-f); tamDich.y+=(p.y-tamDich.y)*(1-f); tamDich.z+=(p.z-tamDich.z)*(1-f); ghim(); }
+  /* lại gần thì máy tự hạ dần xuống như lao vào cảnh, khỏi chỉ thấy mặt đất;
+     chỉ hạ chứ không nâng, người xem tự chỉnh lại góc nào cũng được giữ */
+  if(f < 1 && r1 < 170){
+    var phMuon = 0.84 + 0.36*kep((170-r1)/150, 0, 1);
+    if(tgt.ph < phMuon) tgt.ph += (phMuon-tgt.ph)*Math.min(1, (1-f)*2.2);
+  }
+  tgt.r=r1; veLai();
+}
+function keoMan2(dx, dy){
+  var k=cam.r*0.0016, s=Math.sin(cam.th), c=Math.cos(cam.th);
+  var mx=( c*dx - s*dy)*k, mz=( s*dx + c*dy)*k;
+  tamDich.x-=mx; tamDich.z-=mz; ghim();
+  tam.x-=mx; tam.z-=mz;                          /* kéo màn ăn ngay theo tay, không trễ */
 }
 
 var keo=false, keoMan=false, px=0, py=0, pinch=0, pinchX=0, pinchY=0;
+var xuongX=0, xuongY=0, daKeo=false, lanDi=0;
 cv.addEventListener('contextmenu', function(e){ e.preventDefault(); });
 cv.addEventListener('pointerdown', function(e){
+  dungBay();
   keoMan = (e.button===2 || e.button===1 || e.shiftKey);
-  keo=true; px=e.clientX; py=e.clientY;
-  cv.classList.add('drag'); cv.setPointerCapture(e.pointerId); cham();
+  keo=true; px=xuongX=e.clientX; py=xuongY=e.clientY; daKeo=false; vTh=vPh=0; lanDi=performance.now();
+  cv.classList.add('drag'); cv.setPointerCapture(e.pointerId);
 });
 cv.addEventListener('pointermove', function(e){
   if(!keo) return;
-  var dx=e.clientX-px, dy=e.clientY-py;
+  var dx=e.clientX-px, dy=e.clientY-py, bay_=performance.now(), dtm=Math.max(8, bay_-lanDi);
+  if(Math.abs(e.clientX-xuongX)+Math.abs(e.clientY-xuongY) > 6) daKeo=true;
   if(keoMan){
-    var k=cam.r*0.0016;
-    var s=Math.sin(cam.th), c=Math.cos(cam.th);
-    tam.x -= ( c*dx - s*dy)*k;
-    tam.z -= ( s*dx + c*dy)*k;
-    ghim();
+    keoMan2(dx, dy);
   } else {
     tgt.th -= dx*0.006;
-    tgt.ph  = Math.max(0.10, Math.min(1.30, tgt.ph - dy*0.005));
+    tgt.ph  = kep(tgt.ph - dy*0.005, 0.10, phToiDa(tgt.r, tamDich.y));
+    vTh = vTh*0.5 + (-dx*0.006/dtm)*0.5;
+    vPh = vPh*0.5 + (-dy*0.005/dtm)*0.5;
   }
-  px=e.clientX; py=e.clientY; cham();
+  px=e.clientX; py=e.clientY; lanDi=bay_; veLai();
 });
-function thoi(){ keo=false; keoMan=false; cv.classList.remove('drag'); }
+function thoi(){
+  keo=false; keoMan=false; cv.classList.remove('drag');
+  if(performance.now()-lanDi > 90) vTh=vPh=0;           /* dừng tay rồi mới thả: không trôi */
+  vTh=kep(vTh,-0.004,0.004); vPh=kep(vPh,-0.003,0.003);
+}
 cv.addEventListener('pointerup', thoi);
 cv.addEventListener('pointercancel', thoi);
 cv.addEventListener('wheel', function(e){
-  e.preventDefault();
-  tgt.r = Math.max(22, Math.min(1400, tgt.r*(1 + e.deltaY*0.0012)));
-  cham();
+  e.preventDefault(); dungBay();
+  var dy = e.deltaMode===1 ? e.deltaY*33 : e.deltaY;
+  phongVe(Math.pow(1.0012, kep(dy,-240,240)), diemNgam(e.clientX, e.clientY));
 }, {passive:false});
+cv.addEventListener('touchstart', function(e){ if(e.touches.length===2) pinch=0; }, {passive:true});
 cv.addEventListener('touchmove', function(e){
   if(e.touches.length===2){
     var t0=e.touches[0], t1=e.touches[1];
     var d=Math.hypot(t0.clientX-t1.clientX, t0.clientY-t1.clientY);
     var mx=(t0.clientX+t1.clientX)/2, my=(t0.clientY+t1.clientY)/2;
     if(pinch){
-      tgt.r=Math.max(22, Math.min(1400, tgt.r*(pinch/d)));
-      var k=cam.r*0.0016;
-      var s=Math.sin(cam.th), c=Math.cos(cam.th);
-      tam.x -= ( c*(mx-pinchX) - s*(my-pinchY))*k;
-      tam.z -= ( s*(mx-pinchX) + c*(my-pinchY))*k;
-      ghim();
+      dungBay();
+      phongVe(pinch/d, diemNgam(mx, my));
+      keoMan2(mx-pinchX, my-pinchY);
     }
-    pinch=d; pinchX=mx; pinchY=my; keo=false; cham();
+    pinch=d; pinchX=mx; pinchY=my; keo=false; vTh=vPh=0;
   }
 }, {passive:true});
 cv.addEventListener('touchend', function(){ pinch=0; });
+cv.addEventListener('dblclick', function(e){
+  var p=diemNgam(e.clientX, e.clientY); if(!p) return;
+  dungBay();
+  bayToi({tam:p, r:Math.max(R_MIN*2.5, tgt.r*0.45), ph:Math.max(cam.ph, 1.0)}, null, 0.05);
+});
+window.addEventListener('keydown', function(e){
+  if(/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||'')) return;
+  var k=e.key, buocK=cam.r*0.08;
+  if(k==='Escape'){ if(phim) ketThucPhim(true); else dongPanel(); return; }
+  var s=Math.sin(cam.th), c=Math.cos(cam.th), dx=0, dz=0;
+  if(k==='ArrowUp'||k==='w'||k==='W'){ dx=-s; dz=-c; }
+  else if(k==='ArrowDown'||k==='s'||k==='S'){ dx=s; dz=c; }
+  else if(k==='ArrowLeft'||k==='a'||k==='A'){ dx=-c; dz=s; }
+  else if(k==='ArrowRight'||k==='d'||k==='D'){ dx=c; dz=-s; }
+  else if(k==='q'||k==='Q'){ dungBay(); tgt.th+=0.18; veLai(); return; }
+  else if(k==='e'||k==='E'){ dungBay(); tgt.th-=0.18; veLai(); return; }
+  else if(k==='+'||k==='='){ dungBay(); phongVe(0.8, null); return; }
+  else if(k==='-'||k==='_'){ dungBay(); phongVe(1.25, null); return; }
+  else return;
+  dungBay(); tamDich.x+=dx*buocK; tamDich.z+=dz*buocK; ghim(); veLai(); e.preventDefault();
+});
 
-function ve(){
-  tgt.th=GOC.th; tgt.ph=GOC.ph; tgt.r=GOC.r;
-  tam.copy(tamGoc); cham();
+/* khung hình cho một công trình: tâm, cỡ, hướng mặt tiền */
+function khungCongTrinh(G, mb){
+  var b=new THREE.Box3().setFromObject(G), c=new THREE.Vector3(), kt=new THREE.Vector3();
+  b.getCenter(c); b.getSize(kt);
+  var R=0.5*Math.sqrt(kt.x*kt.x+kt.y*kt.y*1.6+kt.z*kt.z);
+  var thTruoc=null;
+  if(mb){                                         /* pháp tuyến ngoài của cạnh dài nhất */
+    var i=canhDaiNhat(mb), a=mb[i], q=mb[(i+1)%mb.length];
+    var tx=0, tz=0; mb.forEach(function(p){ tx+=p[0]; tz+=p[1]; }); tx/=mb.length; tz/=mb.length;
+    var mx=(a[0]+q[0])/2-tx, mz=(a[1]+q[1])/2-tz;
+    thTruoc=Math.atan2(mx, mz);
+  }
+  return {c:c, cao:kt.y, R:R, thTruoc:thTruoc};
+}
+/* chọn góc 3/4 về phía mặt tiền, lệch bên nào gần góc đang nhìn thì lấy bên đó */
+function gocDep(k, lech){
+  if(k.thTruoc==null) return cam.th + (lech||0.35);
+  var a=k.thTruoc+0.62, b=k.thTruoc-0.62;
+  function cach(x){ var d=((x-cam.th)%(Math.PI*2)+Math.PI*3)%(Math.PI*2)-Math.PI; return Math.abs(d); }
+  return cach(a) <= cach(b) ? a : b;
+}
+function bayToiCongTrinh(G, mb, coPanel){
+  var k=khungCongTrinh(G, mb);
+  var r=kep(k.R*2.3, 26, 260), th=gocDep(k), ph=1.10;
+  var dich=k.c.clone(); dich.y=Math.min(k.cao*0.38, 9);
+  /* bảng thông tin che phía phải màn hình máy tính: dời toà sang trái */
+  var caoNhin=2*r*Math.tan(camera.fov*Math.PI/360);
+  if(coPanel && cv.clientWidth > 900){
+    var lech=(336/2+16)/cv.clientWidth*caoNhin*camera.aspect;
+    dich.x+=Math.cos(th)*lech; dich.z+=-Math.sin(th)*lech;
+  } else if(coPanel){
+    /* điện thoại: bảng trượt lên từ dưới, che nửa dưới màn hình: đẩy toà lên trên */
+    var lech2=0.22*caoNhin/Math.max(0.35, Math.cos(ph));
+    dich.x+=Math.sin(th)*lech2; dich.z+=Math.cos(th)*lech2;
+  }
+  bayToi({th:th, ph:ph, r:r, tam:dich});
+}
+
+/* góc gốc theo khuôn hình: màn hình dọc (điện thoại) hẹp ngang, lùi xa hơn cho thấy
+   đủ khuôn viên thay vì chỉ một khúc giữa */
+function gocTheoMan(){
+  var a = (cv.clientWidth||1)/(cv.clientHeight||1);
+  GOC.r = 560*kep(Math.sqrt(1.6/a), 1, 1.7);
+}
+function ve(ngay){
+  gocTheoMan();
+  if(ngay){
+    bay=null; tgt.th=cam.th=GOC.th; tgt.ph=cam.ph=GOC.ph; tgt.r=cam.r=GOC.r;
+    tam.copy(tamGoc); tamDich.copy(tamGoc); return;
+  }
+  dungBay();
+  bayToi({th:GOC.th, ph:GOC.ph, r:GOC.r, tam:tamGoc});
 }
 var kim=document.getElementById('needle');
-document.getElementById('bHome').onclick=ve;
+document.getElementById('bHome').onclick=function(){ ve(false); };
 document.getElementById('compass').onclick=function(){
-  tgt.th=Math.round(cam.th/(Math.PI*2))*Math.PI*2; cham(); };
-document.getElementById('bIn').onclick=function(){ tgt.r=Math.max(22,tgt.r*0.72); cham(); };
-document.getElementById('bOut').onclick=function(){ tgt.r=Math.min(1400,tgt.r*1.38); cham(); };
+  dungBay(); bayToi({th:Math.round(cam.th/(Math.PI*2))*Math.PI*2}, 900, 0); };
+document.getElementById('bIn').onclick=function(){ dungBay(); phongVe(0.72, null); };
+document.getElementById('bOut').onclick=function(){ dungBay(); phongVe(1.38, null); };
+
+/* ── THAM QUAN: tự bay qua các công trình chính, có phụ đề ────────────
+   Mỗi cảnh: bay vòng cung tới, dừng vài giây lượn chậm quanh công trình (máy
+   vừa xoay vừa đẩy vào rất chậm), phụ đề kiểu phim tài liệu hiện ở góc dưới.
+   Chạm, lăn chuột, bấm phím hay nút Thoát là dừng ngay tại chỗ.         */
+var elApp=document.getElementById('app'), elPhuDe=document.getElementById('phude');
+var CANH_PHIM=['Nhà Bát Giác','Nhà truyền thống','Hội trường Thăng Long','E',
+               'tuong-chu-van-an','A','thap-dong-ho','C','cong-chinh'];
+function timCongTrinh(ten){
+  for(var i=0;i<meshCVA.length;i++) if(meshCVA[i].d.ten===ten) return {G:meshCVA[i].G, d:meshCVA[i].d, mb:meshCVA[i].d.matBang};
+  for(var j=0;j<nutPhu.length;j++) if(nutPhu[j].d.id===ten) return {G:nutPhu[j].G, d:nutPhu[j].d, mb:null};
+  for(var c=0;c<nutCong.length;c++) if(nutCong[c].d.id===ten) return {tam:nutCong[c].tam, d:nutCong[c].d, mb:null};
+  return null;
+}
+function cauDau(s){
+  s=String(s||''); var m=s.match(/^.{20,170}?[.!?](\s|$)/);
+  return m ? m[0].trim() : (s.length>170 ? s.slice(0,168)+'…' : s);
+}
+function hienPhuDe(ct){
+  if(!ct){ elPhuDe.classList.remove('hien'); return; }
+  var d=ct.d, g=D.giaiDoan[d.tuGD!=null?d.tuGD:0]||D.giaiDoan[0];
+  var nhan = d.loai==='chinh'||d.loai==='phu' ? 'Cổng trường' :
+             'Từ giai đoạn ' + g.ten + ' · ' + g.tu + '–' + g.den;
+  elPhuDe.innerHTML='<i>'+esc(nhan)+'</i><b>'+esc(d.ten)+'</b><span>'+esc(cauDau(d.ghiChu))+'</span>';
+  elPhuDe.classList.add('hien');
+}
+function phimTiep(){
+  if(!phim) return;
+  phim.i++;
+  hienPhuDe(null);
+  if(phim.i >= phim.ds.length){             /* hết: bay về toàn cảnh rồi thôi */
+    bayToi({th:GOC.th, ph:GOC.ph, r:GOC.r, tam:tamGoc}, 3200, 0.05, function(){ ketThucPhim(false); });
+    return;
+  }
+  var ct=phim.ds[phim.i];
+  var th, ph=1.16, r, dich;
+  if(ct.tam){ dich=ct.tam.clone(); dich.y=3; r=46; th=cam.th+0.8; }
+  else {
+    var k=khungCongTrinh(ct.G, ct.mb);
+    r=kep(k.R*(ct.mb?2.0:3.2), 24, 200); th=gocDep(k, 0.9);
+    dich=k.c.clone(); dich.y=Math.min(k.cao*0.4, 9);
+  }
+  bayToi({th:th-0.22, ph:ph, r:r*1.08, tam:dich}, null, null, function(){
+    if(!phim) return;
+    hienPhuDe(ct);
+    phim.dung={het:performance.now()+6500, xoay:0.075, day:0.985};
+  });
+}
+function batDauPhim(){
+  dungBay(); dungChay(); dongPanel();
+  if(gd !== D.giaiDoan.length-1) datGD(D.giaiDoan.length-1);
+  phim={i:-1, ds:CANH_PHIM.map(timCongTrinh).filter(Boolean), dung:null};
+  elApp.classList.add('phim');
+  /* mở màn: lượn rộng quanh khuôn viên */
+  bayToi({th:cam.th-0.6, ph:0.98, r:430, tam:tamGoc}, 2600, 0.04, function(){
+    if(!phim) return;
+    elPhuDe.innerHTML='<i>Sa bàn 3D</i><b>Trường Bưởi — Chu Văn An</b><span>Khuôn viên bên Hồ Tây, từ năm 1908 tới nay.</span>';
+    elPhuDe.classList.add('hien');
+    phim.dung={het:performance.now()+5200, xoay:0.05, day:0.99};
+  });
+}
+function ketThucPhim(dungTaiCho){
+  phim=null; elApp.classList.remove('phim'); hienPhuDe(null);
+  if(dungTaiCho){ tgt.th=cam.th; tgt.ph=cam.ph; tgt.r=cam.r; tamDich.copy(tam); bay=null; }
+  veLai();
+}
+document.getElementById('bPhim').onclick=function(){ if(phim) ketThucPhim(true); else batDauPhim(); };
+document.getElementById('bThoat').onclick=function(){ ketThucPhim(true); };
 
 /* ── bảng thông tin: bấm vào toà nhà hoặc cổng ──────────────────────── */
 var ray=new THREE.Raycaster(), chuot=new THREE.Vector2(), chon=null;
@@ -3033,6 +3357,7 @@ function dongPanel(){
 document.getElementById('px').onclick=dongPanel;
 
 cv.addEventListener('click', function(e){
+  if(daKeo) return;                     /* vừa kéo xoay xong, không phải bấm chọn */
   var r=cv.getBoundingClientRect();
   chuot.x=((e.clientX-r.left)/r.width)*2-1;
   chuot.y=-((e.clientY-r.top)/r.height)*2+1;
@@ -3044,7 +3369,7 @@ cv.addEventListener('click', function(e){
     var op=hitP[0].object;
     while(op && nutPhu.every(function(t){ return t.G!==op; })) op=op.parent;
     var tp=nutPhu.find(function(t){ return t.G===op; });
-    if(tp){ moPanel(tp.d, false); cham(); return; }
+    if(tp){ moPanel(tp.d, false); bayToiCongTrinh(tp.G, null, true); return; }
   }
   var hien=meshCVA.filter(function(x){ return x.G.visible; });
   var hit=ray.intersectObjects(hien.map(function(x){return x.G;}), true);
@@ -3052,7 +3377,7 @@ cv.addEventListener('click', function(e){
     var o=hit[0].object;
     while(o && hien.every(function(x){ return x.G!==o; })) o=o.parent;
     var t=hien.find(function(x){ return x.G===o; });
-    if(t && t.d.ten){ moPanel(t.d, false); cham(); return; }
+    if(t && t.d.ten){ moPanel(t.d, false); bayToiCongTrinh(t.G, t.d.matBang, true); return; }
     if(t){ dongPanel(); cham(); return; }
   }
   /* không trúng nhà thì thử xem có bấm gần cổng nào không */
@@ -3063,7 +3388,12 @@ cv.addEventListener('click', function(e){
     var d=Math.hypot(px-(e.clientX-r.left), py-(e.clientY-r.top));
     if(d<minD){ minD=d; gan=c; }
   });
-  if(gan && minD<46){ moPanel(gan.d, true); cham(); return; }
+  if(gan && minD<46){
+    moPanel(gan.d, true);
+    var dc=gan.tam.clone(); dc.y=3;
+    bayToi({tam:dc, r:48, ph:1.12, th:Math.atan2(gan.d.phap?gan.d.phap[0]:0, gan.d.phap?gan.d.phap[1]:1)+0.5});
+    return;
+  }
   dongPanel(); cham();
 });
 
@@ -3137,6 +3467,31 @@ function datNhan(el, vec){
    Độ nét tự điều: khung vẽ quá 40 ms (dưới 25 hình/giây) thì hạ bớt số
    điểm ảnh, nhanh dưới 18 ms thì nâng dần lên lại. Thôi kéo chừng nửa giây
    thì vẽ bù một khung nét đủ, nên ảnh đứng yên lúc nào cũng sắc. */
+/* ── KHUNG BÓNG ĐỔ CO THEO CAMERA ────────────────────────────────────
+   Bản đồ bóng 2048 điểm ảnh trải trên cả vùng 1,2 km thì mỗi điểm ảnh bóng
+   to 60 cm: nhìn gần, bóng mái, bóng cột, bóng cây nhoè thành vệt. Lại gần
+   thì thu khung bóng về quanh chỗ đang nhìn (nhỏ nhất 140 m, ~7 cm một điểm
+   ảnh), lệch về phía trước mặt vì phía xa chiếm nhiều màn hình hơn. Tâm khung
+   bám theo lưới để bóng không "bơi" khi trượt camera. */
+var bongTam=new THREE.Vector3(0,0,0), bongNua=620;
+var HUONG_NANG=new THREE.Vector3(-380,480,260);
+scene.add(sun.target);
+function canhBong(){
+  var nua = kep(cam.r*(1.1 + 2.5*Math.max(0, cam.ph-0.9)), 70, 620);
+  var cx=0, cz=0;
+  if(nua > 520) nua=620;                      /* nhìn xa: khung gốc phủ cả sa bàn */
+  else {
+    cx = tam.x - Math.sin(cam.th)*nua*0.35; cz = tam.z - Math.cos(cam.th)*nua*0.35;
+    var o=nua/16; cx=Math.round(cx/o)*o; cz=Math.round(cz/o)*o;
+  }
+  if(Math.abs(nua-bongNua)/bongNua < 0.18 && Math.hypot(cx-bongTam.x, cz-bongTam.z) < bongNua*0.22) return false;
+  bongNua=nua; bongTam.set(cx,0,cz);
+  sc.left=-nua; sc.right=nua; sc.top=nua; sc.bottom=-nua; sc.updateProjectionMatrix();
+  sun.target.position.set(cx,0,cz); sun.target.updateMatrixWorld();
+  sun.position.set(cx+HUONG_NANG.x, HUONG_NANG.y, cz+HUONG_NANG.z);
+  renderer.shadowMap.needsUpdate = true;
+  return true;
+}
 var viTruoc=new THREE.Vector3(1e9,0,0), huongTruoc=new THREE.Quaternion();
 var prDong=PR_MAX, tbKhung=16, lanTruoc=0, soKhung=0, lucNghi=0;
 function datPR(pr){
@@ -3150,10 +3505,6 @@ function khung(t){
   var dt = lanKhung ? Math.min(t - lanKhung, 100) : 16.7;
   lanKhung = t;
   var kNgoai = buoc(0.11, dt), kNha = buoc(0.13, dt);
-  if(!keo && ranhCh && Date.now()-ranhCh>20000){
-    if(Math.abs(tgt.th-GOC.th)>0.01||Math.abs(tgt.ph-GOC.ph)>0.01||Math.abs(tgt.r-GOC.r)>1) ve();
-    ranhCh=0;
-  }
   dat(dt);
   var camDoi = camera.position.distanceToSquared(viTruoc) > 1e-6 ||
                1-Math.abs(camera.quaternion.dot(huongTruoc)) > 1e-10;
@@ -3209,6 +3560,10 @@ function khung(t){
   if(dangDong){ lucNghi = 0; datPR(prDong); }
   else if(!lucNghi) lucNghi = t;
   else if(t - lucNghi > 450 && renderer.getPixelRatio() < PR_MAX - 0.01){ datPR(PR_MAX); canVe = Math.max(canVe, 1); }
+  /* khung bóng theo camera: máy khoẻ dời ngay khi đang lượn, máy yếu đợi dừng tay */
+  if((dangDong && tbKhung < 24) || (!dangDong && lucNghi && t - lucNghi > 250)){
+    if(canhBong()) canVe = Math.max(canVe, 1);
+  }
 
   var w=cv.clientWidth, h=cv.clientHeight, pr=renderer.getPixelRatio();
   if(cv.width!==Math.floor(w*pr)||cv.height!==Math.floor(h*pr)){
@@ -3258,11 +3613,16 @@ function khung(t){
 if(/[?&]debug(&|=|$)/.test(location.search))
   window.SABAN_DEBUG = {scene:scene, camera:camera, meshCVA:meshCVA, nutPhu:nutPhu, nutCong:nutCong,
     renderer:renderer, dangNap:function(){ return dangNap; }, veLai:veLai, doCu:dsVetO,
+    thamQuan:function(){ batDauPhim(); }, dangBay:function(){ return !!bay || !!phim; },
+    /* bay tới toà theo tên, như bấm vào nó */
+    bayToi:function(ten){ var c=timCongTrinh(ten); if(c && c.G) bayToiCongTrinh(c.G, c.mb, false); },
+    cam:function(){ return {th:cam.th, ph:cam.ph, r:cam.r, x:tam.x, y:tam.y, z:tam.z}; },
     /* đặt camera ngay tức thì, cho bộ đo và ảnh chụp: {th, ph, r, x, z} */
     nhin:function(o){
       ['th','ph','r'].forEach(function(k){ if(o[k]!=null){ tgt[k]=cam[k]=o[k]; } });
+      bay=null; vTh=vPh=0;
       if(o.x!=null) tam.x=o.x; if(o.z!=null) tam.z=o.z; if(o.y!=null) tam.y=o.y;
-      ranhCh=0; veLai();
+      tamDich.copy(tam); veLai();
     }};
-ve(); khung();
+ve(true); khung();
 })();
