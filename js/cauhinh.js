@@ -52,13 +52,15 @@ DULIEU.rongVien = { secondary:3.5, secondary_link:3, tertiary:3, residential:2.4
                     pedestrian:1.6, service:1.4, footway:1, steps:1, path:1 };
 
 
-/* Mô hình dựng bằng Blender (tools/blender/). Toà có tên ở đây thì khối dựng
-   bằng code được thay bằng mô hình trong tệp; toà khác giữ nguyên.
+/* Mô hình dựng bằng Blender (tools/blender/). Mọi toà trong khuôn viên đều đã có
+   mô hình trong tệp: web tự khớp từng mô hình vào đúng toà theo tâm mặt bằng.
+   "nha" chỉ cần khi muốn chỉ định thẳng tên nút cho một toà. Nạp hỏng thì các
+   toà vẫn hiện bằng khối dựng code như trước.
    doCu: độ cũ, tức mức vết ố mưa nước. 0 = mới sơn, 1 = như lúc nướng
    trong Blender, 1.5 = cũ hẳn. doCuRieng ghi đè cho từng toà.
    Đặt moHinh3D = null để bỏ hẳn mô hình. */
 DULIEU.moHinh3D = {
-  tep: 'mohinh/truong.glb',
+  tep: 'mohinh/truong.glb?v=2',
   nha: { 'Nhà Bát Giác':          'NhaBatGiac',
          'Hội trường Thăng Long': 'HoiTruong',
          'Nhà truyền thống':      'NhaTruyenThong' },

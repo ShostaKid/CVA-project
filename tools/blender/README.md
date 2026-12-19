@@ -3,13 +3,16 @@
 Hướng "mô hình trông thật": dựng toà nhà trong Blender theo ảnh chụp và mặt bằng OSM, dán texture
 quét thật, nướng bóng góc (AO) và vết ố, xuất `.glb` cho web.
 
-Đã dựng ba toà, đều đã **ghép vào sa bàn chính** qua `mohinh/truong.glb`:
+**Cả 20 toà trong khuôn viên** đều đã dựng bằng Blender và ghép vào sa bàn chính qua
+`mohinh/truong.glb`. Ba toà có tư liệu ảnh được dựng riêng từng chi tiết; 17 toà còn lại
+dựng bằng một **bộ dựng chung** đọc thông số trong `DULIEU.nhaCVA`:
 
 | Toà | Script | Nguồn tham khảo |
 |---|---|---|
 | Nhà Bát Giác | `dung_bat_giac.py` | mặt bằng OSM, ảnh vệ tinh Esri cho bố cục mái |
 | Nhà truyền thống | `dung_nha_truyen_thong.py` | mặt bằng OSM, ảnh mặt bắc (Người Đô Thị) |
 | Hội trường Thăng Long | `dung_hoi_truong.py` | mặt bằng OSM, ảnh mặt sau (Saostar), sơ đồ trường, ảnh vệ tinh cho mái |
+| A, B, C, D, E, H, K, S, T, Nhà thể chất, 7 khối phụ | `dung_nha_chung.py` | mặt bằng OSM + số tầng, cao tầng, nhịp cửa, kiểu hiên trong `js/dulieu.js` |
 
 Cây trong khuôn viên cũng thay bằng mẫu nhẹ `mohinh/cay.glb` (từ `dung_cay.py`).
 Demo riêng Nhà Bát Giác vẫn ở `demo/nha-bat-giac/` (có thanh kéo độ cũ, trời HDRI).
@@ -27,26 +30,42 @@ tools/blender/tai_texture.sh build/tex                       # texture CC0 từ 
 .venv/bin/python tools/blender/lam_texture.py        build/tex build/tex   # texture vẽ thêm
 .venv/bin/python tools/blender/lam_texture_truong.py build/tex             # texture cho 2 toà mới
 
-# từng toà: mỗi lệnh ra .glb + .blend + .json (tâm nhà trên sa bàn)
+# ba toà dựng riêng: mỗi lệnh ra .glb + .blend + .json (tâm nhà trên sa bàn)
 .venv/bin/python tools/blender/dung_bat_giac.py         build/tex build/nha_bat_giac.glb
 .venv/bin/python tools/blender/dung_nha_truyen_thong.py build/tex build/nha_truyen_thong.glb
 .venv/bin/python tools/blender/dung_hoi_truong.py       build/tex build/hoi_truong.glb
 .venv/bin/python tools/blender/dung_cay.py              build/tex build/cay.glb
 
-# gộp ba toà vào một tệp, đặt đúng vị trí sa bàn, thu ảnh lặp về 512 px, ảnh AO về 1024 px
+# 17 toà còn lại: xuất thông số từ dulieu.js rồi dựng từng toà theo mã
+node tools/blender/xuat_nha.js build/nha.json        # in danh sách mã: Nha_A, Nha_the_chat, Phu_14...
+for ma in Nha_the_chat Nha_C Nha_T Nha_D Nha_E Nha_B Nha_A Nha_S Nha_K Nha_H \
+          Phu_13 Phu_14 Phu_15 Phu_16 Phu_17 Phu_18 Phu_19; do
+  .venv/bin/python tools/blender/dung_nha_chung.py build/tex build/nha.json $ma build/$ma.glb
+done
+
+# gộp cả 20 toà vào một tệp, đặt đúng vị trí sa bàn, bỏ ảnh độ nhám, thu ảnh lặp về
+# 512 px, ảnh AO về 1024 px (toà dựng chung: 512 px)
 .venv/bin/python tools/blender/gop_saban.py build/truong.glb \
-    build/nha_bat_giac.blend build/nha_truyen_thong.blend build/hoi_truong.blend
+    build/nha_bat_giac.blend build/nha_truyen_thong.blend build/hoi_truong.blend build/Nha_*.blend build/Phu_*.blend
 .venv/bin/python tools/blender/nen_glb.py build/truong.glb build/truong_nho.glb --toi-da 1024
 
 # lượng tử hoá + nén hình khối (gltfpack 1.3.0, npm: gltfpack); web giải nén bằng
 # vendor/meshopt_decoder.js
-npx gltfpack@1.3.0 -i build/truong_nho.glb -o mohinh/truong.glb -kn -km -vp 16 -vt 14 -cc
+npx gltfpack@1.3.0 -i build/truong_nho.glb -o mohinh/truong.glb -kn -km -ke -vp 16 -vtf -cc
 npx gltfpack@1.3.0 -i build/cay.glb        -o mohinh/cay.glb    -kn -km -vp 16 -vt 14 -cc
 ```
 
-Mỗi toà mất 1,5 đến 4 phút trên CPU 4 nhân, phần lớn là nướng AO và bắn tia tính vết ố
-(thêm `--nhanh` để nướng AO ít mẫu khi thử). `-kn -km` giữ tên nút và vật liệu: sa bàn tìm toà
-theo tên nút (`NhaBatGiac`, `NhaTruyenThong`, `HoiTruong`), tìm vết ố theo tên vật liệu.
+Toà dựng riêng mất 1,5 đến 4 phút trên CPU 4 nhân, toà dựng chung 1 đến 3 phút; phần lớn là
+nướng AO và bắn tia tính vết ố (thêm `--nhanh` để nướng ít mẫu khi thử). Chạy hai toà một lúc
+thì 17 toà xong trong khoảng 20 phút.
+
+Cờ gltfpack, đừng bỏ:
+- `-kn -km`: giữ tên nút và tên vật liệu (web tìm vết ố, nhuộm ngói, tắt bóng chi tiết theo tên vật liệu).
+- `-ke`: giữ extras. Mỗi nút toà mang `tam` = tâm toà trên sa bàn, web dùng nó để biết mô hình
+  nào thay toà nào (`lapMoHinh` trong `js/app.js`), khỏi khai tên từng toà.
+- `-vtf`: toạ độ UV để số thực. Nếu lượng tử hoá UV (`-vt`), gltfpack gắn phép biến đổi UV riêng
+  cho từng vật liệu, three.js r128 nhân bản texture theo từng phép ấy: 20 toà thành 506 texture
+  trên card đồ hoạ thay vì 50.
 
 ## Các tệp
 
@@ -60,7 +79,9 @@ theo tên nút (`NhaBatGiac`, `NhaTruyenThong`, `HoiTruong`), tìm vết ố the
 | `dung_nha_truyen_thong.py` | Nhà truyền thống: hai tầng tường vàng, dải hoa văn giữa tầng, gian giữa nhô ra có mái hồi và vòm gỗ, cửa chớp xanh mở hé, cửa chính có trụ và trán tường, mái ngói chóp, ống khói, con sơn gỗ dưới diềm |
 | `dung_hoi_truong.py` | Hội trường Thăng Long: khối hội trường mái ngói hai mái, hành lang hai tầng bao ba mặt với cột tròn, lan can gỗ, tấm hoa gió; mặt tiền phía đông bảy gian có hiên cột, cửa xanh, huy hiệu ở gian giữa |
 | `dung_cay.py` | dựng 3 cây + 1 bụi kiểu game (thân ống + thẻ lá), vài trăm tam giác mỗi cây |
-| `gop_saban.py` | gộp nhiều `.blend` thành một `.glb`, đặt mỗi toà vào tâm sa bàn ghi trong `.json` cạnh nó, dùng chung ảnh trùng, thu nhỏ ảnh |
+| `xuat_nha.js` | xuất `DULIEU.nhaCVA` ra JSON cho bộ dựng chung: mặt bằng, số tầng, cao tầng, mái, nhịp cửa, kiểu hiên, mã nút (`Nha_A`, `Phu_14`...) và tâm mặt bằng |
+| `dung_nha_chung.py` | bộ dựng chung cho các dãy nhà kiểu Pháp: chân giả đá, tường vàng (tầng trệt kẻ mạch), đai sàn và phào chân mái vôi trắng, trụ góc, ống nước; cửa chia theo `matTien.buocCot`, có má tường, khung + bậu vôi, chớp xanh đóng hoặc gập ra tường, mi cong nếu `matTien.vom`; cửa chính có bậc ở giữa mặt tiền; `chiTiet` `hien-vom` (hành lang vòm tầng trệt + sân tầng hai có lan can) hoặc `hien-cot` (hiên cột gỗ xanh, mái hiên); mái ngói chóp chia theo thanh chữ nhật, thanh hẹp cắm vào thanh rộng thành khe mái |
+| `gop_saban.py` | gộp nhiều `.blend` thành một `.glb`, đặt mỗi toà vào tâm sa bàn ghi trong `.json` cạnh nó (kèm extras `tam`), bỏ ảnh độ nhám, dùng chung ảnh trùng, thu nhỏ ảnh |
 | `nen_glb.py` | đổi ảnh PNG không cần trong suốt sang JPEG; `--toi-da N` thu ảnh lớn hơn N px |
 
 ## Cách dựng, để làm tiếp các toà khác
@@ -85,6 +106,14 @@ theo tên nút (`NhaBatGiac`, `NhaTruyenThong`, `HoiTruong`), tìm vết ố the
 - Toạ độ: sa bàn x đông / z nam; Blender x đông / y bắc / z lên; glTF tự đổi về y lên.
 
 ## Giới hạn hiện tại
+
+- **17 toà dựng chung chưa có ảnh từng toà**: hình khối, số tầng, nhịp cửa, kiểu hiên theo dữ liệu
+  sa bàn (cùng dữ liệu bản dựng bằng code trước đây), chi tiết mặt tiền theo lối chung của các dãy
+  nhà Trường Bưởi. Hiên đặt ở cạnh dài nhất của mặt bằng; toà nào hiên thật ở cạnh khác thì thêm
+  khoá chọn cạnh vào dữ liệu. Mái là các mái chóp trên từng thanh chữ nhật: đúng dáng chung, chưa
+  chắc đúng từng khe mái.
+- Ảnh ngói dùng chung chỉnh theo mái sẫm của Nhà Bát Giác; web nhuộm sáng lại cho các toà dựng
+  chung (`NHUOM_NGOI` trong `js/app.js`).
 
 - **Mặt tiền Hội trường (phía đông) dựng theo mô tả, chưa có ảnh chụp thẳng**: số gian, hiên cột,
   huy hiệu là ước lượng. Mặt sau và mái thì theo ảnh. Theo dự án cải tạo khởi công 8/2025, hội
