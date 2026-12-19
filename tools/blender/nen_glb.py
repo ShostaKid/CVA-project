@@ -27,7 +27,14 @@ for i, v in enumerate(bv):
         anh = Image.open(io.BytesIO(du))
         if max(anh.size) > toi_da:
             k = toi_da / max(anh.size)
-            anh = anh.resize((max(1, round(anh.size[0] * k)), max(1, round(anh.size[1] * k))), Image.LANCZOS)
+            co = (max(1, round(anh.size[0] * k)), max(1, round(anh.size[1] * k)))
+            if anh.mode in ('RGBA', 'LA'):
+                # thu TỪNG KÊNH riêng: resize RGBA của PIL nhân trước độ trong, nên
+                # điểm trong suốt hẳn bị đặt về màu đen, xoá mất phần màu đã loang
+                # ra (lam_texture.py) và mipmap trên web lại có viền đen quanh lá
+                anh = Image.merge(anh.mode, [c.resize(co, Image.LANCZOS) for c in anh.split()])
+            else:
+                anh = anh.resize(co, Image.LANCZOS)
             o = io.BytesIO()
             if im.get('mimeType') == 'image/png':
                 anh.save(o, 'PNG', optimize=True)

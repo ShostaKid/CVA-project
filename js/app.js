@@ -2374,7 +2374,7 @@ var dangCay = (function(){
 /* rải một lớp (vỏ hoặc lá) của một mẫu cây cho các cây có chỉ số trong ds */
 function raiCay(geo, vl, chiSo, caoMau, laTan, rieng){
   var im=new THREE.InstancedMesh(geo, vl, chiSo.length);
-  im.castShadow=true; im.receiveShadow=true;
+  im.castShadow=true; im.receiveShadow=!vl.customProgramCacheKey || vl.customProgramCacheKey()!=='laCau';
   /* r128 cắt khung theo khối bao của MỘT cây đặt ở gốc toạ độ, chẳng biết
      các bản sao rải khắp sân: quay camera đi là cả rặng cây biến mất */
   im.frustumCulled=false;
@@ -2404,6 +2404,31 @@ function cayNang(){
   raiCay(hinhCay(CM.vo), vlVo, tatCa, 1, false);
   raiCay(hinhCay(CM.la), vlLa, tatCa, 1, true);
 }
+/* Thẻ lá là những tấm phẳng cắm tứ phía: giữ pháp tuyến riêng từng tấm thì
+   tấm nào quay lưng về mặt trời chỉ nhận ánh sáng nền, cả tán lốm đốm đen,
+   nhìn từ xa khuôn viên sẫm kịt. Mẹo của game: coi cả tán như MỘT QUẢ CẦU,
+   pháp tuyến mỗi đỉnh hướng từ tâm tán ra ngoài (nghiêng lên trời một chút),
+   nên tán sáng tròn như một khối lá thật. Hai mặt tấm dùng chung pháp tuyến
+   ấy, và tán không nhận bóng tự đổ (bóng lốm đốm của chính các tấm lá). */
+function phapTuyenCau(g, vl){
+  var P=g.attributes.position, n=P.count, i;
+  g.computeBoundingBox();
+  var c=new THREE.Vector3(), kt=new THREE.Vector3(), v=new THREE.Vector3();
+  g.boundingBox.getCenter(c); g.boundingBox.getSize(kt);
+  c.y -= kt.y*0.15;                       /* tâm hạ thấp: đỉnh tán hướng trời nhiều hơn */
+  var N=new Float32Array(n*3);
+  for(i=0;i<n;i++){
+    v.set((P.getX(i)-c.x)/kt.x, (P.getY(i)-c.y)/kt.y + 0.25, (P.getZ(i)-c.z)/kt.z).normalize();
+    N[i*3]=v.x; N[i*3+1]=v.y; N[i*3+2]=v.z;
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(N,3));
+  vl.onBeforeCompile=function(sh){
+    sh.fragmentShader=sh.fragmentShader
+      .replace(/\( gl_FrontFacing \) \? vLightFront : vLightBack/g, 'vLightFront')
+      .replace(/\( gl_FrontFacing \) \? vIndirectFront : vIndirectBack/g, 'vIndirectFront');
+  };
+  vl.customProgramCacheKey=function(){ return 'laCau'; };
+}
 /* Cây NHẸ (tools/blender/dung_cay.py): thân ống thon + thẻ chùm lá thật, mỗi
    cây ~400 tam giác. Ba mẫu cây lớn chia lần lượt, bụi dùng mẫu bụi. */
 function cayNhe(g){
@@ -2423,6 +2448,12 @@ function cayNhe(g){
       if(map) map.encoding=THREE.LinearEncoding;      /* cùng lối màu với cả sa bàn */
       var vl=new THREE.MeshLambertMaterial({map:map, alphaTest:la?0.45:0,
         side:la?THREE.DoubleSide:THREE.FrontSide});
+      if(la){
+        phapTuyenCau(o.geometry, vl);
+        /* ảnh lá ngả vàng và đậm hơn tông cây cũ, nhìn xa cả khuôn viên sẫm
+           lại: nâng nhẹ, nhất là kênh lam (đo trên ảnh chụp tổng thể) */
+        vl.color.setRGB(1.12, 1.10, 1.45);
+      }
       /* mỗi lưới con còn mang phép biến đổi giải nén toạ độ (gltfpack lượng
          tử hoá đỉnh thành số nguyên rồi bù bằng scale/translation của nút),
          nên ghép phép ấy vào ma trận từng cây chứ không bỏ đi */
